@@ -36,20 +36,40 @@ button:hover{background:#eaf1ec}
 #ebenen .s input:disabled{opacity:.4}
 #ebenen i{display:inline-block;width:12px;height:12px;border-radius:2px;background:#f00;margin-left:4px}
 #ebenen input[type=range]{width:100%}
+#bau-leg{list-style:none;margin:0 0 6px;padding:0;font-size:13px}
+#bau-leg i{margin:0 8px 0 0}
+#bau-leg small{color:#5b6760}
+#map.mit-bauland .ver{filter:brightness(0)}
 #info{left:12px;bottom:44px;width:min(340px,calc(100% - 24px));padding:14px 16px;z-index:3}
 #info h2{margin:0 90px 6px 0;font-size:18px}
 #info dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;margin:0}
 #info dt{color:#5b6760}
 #info dd{margin:0}
 #info button{position:absolute;top:4px;right:4px}
+#info .kgv{position:static;margin:8px 0 -8px -14px}
 #hinweis{left:50%;transform:translateX(-50%);top:68px;padding:8px 14px;white-space:nowrap}
 #ort{right:12px;bottom:44px}
+#ana-auf{left:12px;bottom:56px}
+#ana{left:12px;bottom:56px;width:min(340px,calc(100% - 24px));padding:14px 16px;z-index:3}
+#ana h2{margin:0 90px 10px 0;font-size:18px;line-height:1.25}
+#ana-zu{position:absolute;top:4px;right:4px}
+#kgq{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #8b968f;border-radius:8px;background:#fff;color:inherit}
+#kgl{max-height:220px;overflow:auto}
+#kgl button{display:block;width:100%;text-align:left;font-weight:400;color:inherit;padding:8px 12px}
+#kgl small,#erg small{color:#5b6760;font-size:13px}
+#erg p{margin:10px 0 0}
+#erg strong{display:block;font-size:34px;line-height:1.15;font-variant-numeric:tabular-nums}
+#erg progress{display:block;width:100%;height:10px;margin:8px 0;accent-color:#d62412}
+#erg dl{display:grid;grid-template-columns:1fr auto;gap:3px 14px;margin:8px 0 0;font-variant-numeric:tabular-nums}
+#erg dt{color:#5b6760}
+#erg dd{margin:0;text-align:right}
 [hidden]{display:none!important}
 .ol-zoom{top:auto;left:auto;right:12px;bottom:100px}
 .ol-zoom button{width:44px;height:44px;font-size:20px}
 .ol-attribution{font-size:11px}
 .ol-scale-line{left:12px;bottom:26px;background:#fffc}
 .ol-scale-line-inner{color:#1d2521;border-color:#1d2521}
+@media(max-width:699px){#ana{right:12px;width:auto}#hinweis{font-size:14px}}
 @media(min-width:700px){.ol-scale-line{bottom:8px}}
 </style>
 </head>
@@ -62,7 +82,9 @@ button:hover{background:#eaf1ec}
 <label class="s">Grundstücke<input type="checkbox" role="switch" id="e-kat" checked></label>
 <label class="s">Grundstücksnummern<input type="checkbox" role="switch" id="e-gnr" checked></label>
 <label class="s">Gebäude und Nutzung<input type="checkbox" role="switch" id="e-nfl" checked></label>
-<label class="s"><span>Versiegelung 2022 <i></i></span><input type="checkbox" role="switch" id="e-ver"></label>
+<label class="s"><span>Versiegelung 2022 <i id="ver-farbe"></i></span><input type="checkbox" role="switch" id="e-ver"></label>
+<label class="s">Bauland (Steiermark)<input type="checkbox" role="switch" id="e-bau"></label>
+<ul id="bau-leg" hidden><li><i style="background:#ff7f00"></i>Wohnen, Kur, Erholung, Ferien<li><i style="background:#cc9900"></i>Dorfgebiet<li><i style="background:#f00"></i>Kerngebiet, Einkaufszentrum<li><i style="background:#bf7fff"></i>Industrie und Gewerbe<li><small>Senkrecht gestreift: Aufschließungsgebiet. Waagrecht: Sanierungsgebiet.</small></ul>
 <label class="s">Straßen und Namen<input type="checkbox" role="switch" id="e-txt" checked></label>
 <h2>Hintergrund</h2>
 <label><input type="radio" name="basis" value="luftbild" checked>Luftbild</label>
@@ -71,10 +93,15 @@ button:hover{background:#eaf1ec}
 <label><input type="radio" name="basis" value="aus">Aus</label>
 <h2>Deckkraft</h2>
 <label class="d" for="deck">Kataster</label><input type="range" id="deck" min="0.2" max="1" step="0.1" value="1">
+<label class="d" for="deckb">Bauland</label><input type="range" id="deckb" min="0.2" max="1" step="0.1" value="0.6">
 <label class="d" for="deckv">Versiegelung</label><input type="range" id="deckv" min="0.2" max="1" step="0.1" value="0.5">
 </div></details>
 <div id="info" class="box" hidden aria-live="polite"></div>
 <div id="hinweis" class="box">Für Grundstücke näher zoomen</div>
+<button id="ana-auf" class="box">Versiegelung je KG</button>
+<section id="ana" class="box" hidden aria-labelledby="ana-t"><h2 id="ana-t">Versiegelung je Katastralgemeinde</h2><button id="ana-zu">Schließen</button>
+<input id="kgq" type="search" autocomplete="off" placeholder="Name oder KG-Nummer" aria-label="Katastralgemeinde suchen">
+<div id="kgl"></div><div id="erg" aria-live="polite"></div></section>
 <button id="ort" class="box">Standort</button>
 <script src="https://cdn.jsdelivr.net/npm/ol@10.2.1/dist/ol.js"></script>
 <script>
@@ -88,10 +115,17 @@ const basis={luftbild:bm('bmaporthofoto30cm','jpeg',true,0),karte:bm('geolandbas
 const overlay=bm('bmapoverlay','png',true,3);
 
 // Versiegelung 2022: Kacheldienst des Umweltbundesamts (ÖROK-Monitoring), Zoomstufen 8 bis 17
-const versiegelung=new ol.layer.Tile({visible:false,opacity:.5,zIndex:1,source:new ol.source.XYZ({url:'https://tiles.arcgis.com/tiles/JhrnFQUbVgiJfOG5/arcgis/rest/services/VER_2022_AT_tif_nurvers/MapServer/tile/{z}/{y}/{x}',minZoom:8,maxZoom:17,attributions:'Versiegelung: <a href="https://www.oerok.gv.at/monitoring-flaecheninanspruchnahme" target="_blank" rel="noopener">ÖROK-Monitoring 2025, Umweltbundesamt</a>, CC BY 4.0'})});
+const versiegelung=new ol.layer.Tile({className:'ver',visible:false,opacity:.5,zIndex:1,source:new ol.source.XYZ({url:'https://tiles.arcgis.com/tiles/JhrnFQUbVgiJfOG5/arcgis/rest/services/VER_2022_AT_tif_nurvers/MapServer/tile/{z}/{y}/{x}',minZoom:8,maxZoom:17,attributions:'Versiegelung: <a href="https://www.oerok.gv.at/monitoring-flaecheninanspruchnahme" target="_blank" rel="noopener">ÖROK-Monitoring 2025, Umweltbundesamt</a>, CC BY 4.0'})});
+
+// Bauland Steiermark: Flächenwidmungsplan des Landes, nur Baulandkategorien.
+// 1 Wohnen, 2 Dorf, 3 Kern, 4 Industrie/Gewerbe, 5 Einkaufszentren, 17-20 Aufschließungs-, 21-24 Sanierungsgebiete
+// Layer 45 = Stammplan, 22 = Änderungen. Der Dienst zeichnet erst ab Maßstab 1:50.000.
+const BAU='Darstell IN (1,2,3,4,5,17,18,20,21,23,24)';
+const bauland=new ol.layer.Tile({className:'bau',visible:false,opacity:.6,zIndex:.5,minZoom:13.5,extent:ol.proj.transformExtent([13.4,46.55,16.3,47.9],'EPSG:4326','EPSG:3857'),source:new ol.source.TileArcGISRest({url:'https://gis.stmk.gv.at/arcgis/rest/services/OGD/flaewi/MapServer',params:{LAYERS:'show:45,22',LAYERDEFS:JSON.stringify({45:BAU,22:BAU}),FORMAT:'PNG32',TRANSPARENT:true},attributions:'Bauland: © <a href="https://www.gis.steiermark.at" target="_blank" rel="noopener">Land Steiermark, GIS-Steiermark</a>, CC BY 4.0'})});
 
 // Darstellung des Katasters
-let foto=true,zeigNfl=true,zeigNr=true,zeigGst=true,wahl=null;
+let foto=true,zeigNfl=true,zeigNr=true,zeigGst=true,wahl=null,wahlKG=null;
+const nr5=v=>String(v).padStart(5,'0');
 const key=f=>f.get('kg')+'|'+f.get('gnr');
 const {Style,Stroke,Fill,Text}=ol.style;
 const leer=new Fill({color:'rgba(0,0,0,0)'});
@@ -102,6 +136,7 @@ function stil(f,res){
     const an=wahl&&key(f)===wahl;
     return new Style({zIndex:an?5:2,fill:an?new Fill({color:'rgba(0,200,255,.3)'}):leer,stroke:new Stroke({color:an?'#00c8ff':linie,width:an?3:res<1?1.4:.8})});
   }
+  if(l==='kg')return wahlKG&&nr5(f.get('kg_nr'))===wahlKG?new Style({zIndex:8,stroke:new Stroke({color:'#00c8ff',width:4})}):undefined;
   if(l==='nfl'){
     if(!zeigNfl||res>1.3)return;
     const geb=+f.get('ns')===41;
@@ -112,22 +147,23 @@ function stil(f,res){
 }
 
 // Tagesaktueller Kataster: Vektorkacheln des BEV
-const kataster=new ol.layer.VectorTile({zIndex:4,declutter:true,style:stil,source:new ol.source.VectorTile({format:new ol.format.MVT({layers:['gst','nfl','gnr','pg']}),tileGrid:ol.tilegrid.createXYZ({tileSize:512,maxZoom:16}),url:'https://kataster.bev.gv.at/tiles/kataster/{z}/{x}/{y}.pbf',attributions:'Kataster: © <a href="https://www.bev.gv.at" target="_blank" rel="noopener">BEV</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>'})});
+const kataster=new ol.layer.VectorTile({zIndex:4,declutter:true,style:stil,source:new ol.source.VectorTile({format:new ol.format.MVT({layers:['gst','nfl','gnr','pg','kg']}),tileGrid:ol.tilegrid.createXYZ({tileSize:512,maxZoom:16}),url:'https://kataster.bev.gv.at/tiles/kataster/{z}/{x}/{y}.pbf',attributions:'Kataster: © <a href="https://www.bev.gv.at" target="_blank" rel="noopener">BEV</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>'})});
 
 const at=ol.proj.transformExtent([9.4,46.3,17.2,49.1],'EPSG:4326','EPSG:3857');
 const view=new ol.View({center:ol.proj.fromLonLat([13.3,47.6]),zoom:7,maxZoom:21,minZoom:5});
-const map=new ol.Map({target:'map',layers:[...Object.values(basis),versiegelung,overlay,kataster],view,controls:ol.control.defaults.defaults({rotate:false,attributionOptions:{collapsible:false}}).extend([new ol.control.ScaleLine()])});
+const map=new ol.Map({target:'map',layers:[...Object.values(basis),bauland,versiegelung,overlay,kataster],view,controls:ol.control.defaults.defaults({rotate:false,attributionOptions:{collapsible:false}}).extend([new ol.control.ScaleLine()])});
 view.fit(at,{size:map.getSize()});
 try{map.addInteraction(new ol.interaction.Link({replace:true,params:['x','y','z']}));}catch(e){}
-const hinweis=()=>{$('hinweis').hidden=view.getZoom()>=14||!$('info').hidden||!$('treffer').hidden};
+const hinweis=()=>{$('hinweis').hidden=view.getZoom()>=14||!$('info').hidden||!$('ana').hidden||!$('treffer').hidden};
 map.on('moveend',hinweis);
 if(innerWidth>=700)$('ebenen').open=true;
 
 // Grundstück antippen
-function zu(){$('info').hidden=true;wahl=null;kataster.changed();hinweis()}
+function zu(){$('info').hidden=true;$('ana-auf').hidden=!$('ana').hidden;wahl=null;kataster.changed();hinweis()}
 map.on('singleclick',e=>{
   $('treffer').hidden=true;if(innerWidth<700)$('ebenen').open=false;
   const f=map.forEachFeatureAtPixel(e.pixel,x=>x.get('layer')==='gst'?x:undefined,{layerFilter:l=>l===kataster});
+  if(!$('ana').hidden)return kgAnKarte(e.coordinate,f);
   if(!f)return zu();
   wahl=key(f);kataster.changed();
   const p=ol.proj.toLonLat(e.coordinate),i=$('info');i.replaceChildren();
@@ -138,7 +174,8 @@ map.on('singleclick',e=>{
     if(v==null||v==='')return;
     const t=document.createElement('dt'),w=document.createElement('dd');t.textContent=k;w.textContent=v;d.append(t,w);
   });
-  i.append(h,b,d);i.hidden=false;hinweis();
+  const v=document.createElement('button');v.className='kgv';v.textContent='Versiegelung dieser KG';v.onclick=()=>{const n=nr5(f.get('kg'));zu();anaAuf();waehle(n)};
+  $('ana-auf').hidden=true;i.append(h,b,d,v);i.hidden=false;hinweis();
 });
 
 // Ebenen
@@ -149,10 +186,127 @@ document.querySelectorAll('[name=basis]').forEach(r=>r.onchange=()=>{
 $('e-kat').onchange=e=>{zeigGst=e.target.checked;zu()};
 $('e-gnr').onchange=e=>{zeigNr=e.target.checked;kataster.changed()};
 $('e-ver').onchange=e=>versiegelung.setVisible(e.target.checked);
+$('e-bau').onchange=e=>{const an=e.target.checked;bauland.setVisible(an);$('bau-leg').hidden=!an;$('map').classList.toggle('mit-bauland',an);$('ver-farbe').style.background=an?'#000':'';$('hinweis').textContent=an?'Für Bauland und Grundstücke näher zoomen':'Für Grundstücke näher zoomen'};
+$('deckb').oninput=e=>bauland.setOpacity(+e.target.value);
 $('deckv').oninput=e=>versiegelung.setOpacity(+e.target.value);
 $('e-nfl').onchange=e=>{zeigNfl=e.target.checked;kataster.changed()};
 $('e-txt').onchange=e=>overlay.setVisible(e.target.checked);
 $('deck').oninput=e=>kataster.setOpacity(+e.target.value);
+
+// Analyse: Versiegelungsgrad je Katastralgemeinde
+// KG-Grenze (BEV) als Maske, darin die versiegelten Pixel (Umweltbundesamt) auszählen
+const VER='https://tiles.arcgis.com/tiles/JhrnFQUbVgiJfOG5/arcgis/rest/services/VER_2022_AT_tif_nurvers/MapServer/tile/';
+const KAT='https://kataster.bev.gv.at/tiles/kataster/';
+const H=20037508.342789244;
+const mvt=new ol.format.MVT({featureClass:ol.Feature,layers:['kg','pg']});
+async function lade(url,art){
+  for(let n=0;;n++){
+    try{const r=await fetch(url);if(r.status===404)return null;if(!r.ok)throw new Error(r.status);return await r[art]()}
+    catch(e){if(n>1)throw e;await new Promise(w=>setTimeout(w,500*(n+1)))}
+  }
+}
+async function parallel(liste,n,fn){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<liste.length)await fn(liste[i++])}))}
+async function katKachel(z,x,y){
+  const b=await lade(KAT+z+'/'+x+'/'+y+'.pbf','arrayBuffer');if(!b)return[];
+  const s=2*H/2**z;return mvt.readFeatures(b,{extent:[-H+x*s,H-(y+1)*s,-H+(x+1)*s,H-y*s],featureProjection:'EPSG:3857'});
+}
+const flaechen=g=>g.getType()==='MultiPolygon'?g.getPolygons():[g];
+let kgIndex;
+function ladeIndex(){return kgIndex??=(async()=>{
+  const kg=new Map(),pg=[],k=[];for(let x=134;x<=140;x++)for(let y=87;y<=91;y++)k.push([x,y]);
+  await parallel(k,8,async([x,y])=>{for(const f of await katKachel(8,x,y)){
+    const l=f.get('layer'),g=f.getGeometry();
+    if(l==='pg')pg.push({name:f.get('pg'),g});
+    if(l==='kg'){const nr=nr5(f.get('kg_nr'));let e=kg.get(nr);if(!e)kg.set(nr,e={nr,name:f.get('kg'),teile:[],ext:ol.extent.createEmpty()});e.teile.push(g);ol.extent.extend(e.ext,g.getExtent())}
+  }});
+  return{kg,pg};
+})().catch(e=>{kgIndex=null;throw e})}
+function gemeinde(ix,kg){
+  if(kg.pg===undefined){const p=kg.teile.flatMap(flaechen).sort((a,b)=>b.getArea()-a.getArea())[0].getInteriorPoint().getCoordinates().slice(0,2);kg.pg=ix.pg.find(o=>o.g.intersectsCoordinate(p))?.name||''}
+  return kg.pg;
+}
+const bereich=(e,z)=>{const s=2*H/2**z;return[Math.floor((e[0]+H)/s),Math.floor((H-e[3])/s),Math.floor((e[2]+H)/s),Math.floor((H-e[1])/s)]};
+const anzahl=(e,z)=>{const b=bereich(e,z);return(b[2]-b[0]+1)*(b[3]-b[1]+1)};
+// Wahre Bodenfläche eines Pixels in m² (Web-Mercator auf WGS84-Ellipsoid)
+function bodenflaeche(y,res){
+  const p=2*Math.atan(Math.exp(y/6378137))-Math.PI/2,q=.00669438,w=1-q*Math.sin(p)**2;
+  return res*res*Math.cos(p)**2*(1-q)/w**2;
+}
+async function versiegelungsgrad(kg,fort){
+  const puf=ol.extent.buffer(kg.ext,150);let K=14;while(K>9&&anzahl(puf,K)>30)K--;
+  const kb=bereich(puf,K),kk=[],teile=[];
+  for(let x=kb[0];x<=kb[2];x++)for(let y=kb[1];y<=kb[3];y++)kk.push([x,y]);
+  await parallel(kk,8,async([x,y])=>{for(const f of await katKachel(K,x,y))if(f.get('layer')==='kg'&&nr5(f.get('kg_nr'))===kg.nr)teile.push(...flaechen(f.getGeometry()))});
+  if(!teile.length)throw new Error('Grenze fehlt');
+  const ext=teile.reduce((e,g)=>ol.extent.extend(e,g.getExtent()),ol.extent.createEmpty());
+  let Z=17;while(Z>10&&anzahl(ext,Z)>400)Z--;
+  const s=2*H/2**Z,res=s/256,b=bereich(ext,Z),jobs=[];
+  const ctx=()=>{const c=document.createElement('canvas');c.width=c.height=256;return c.getContext('2d',{willReadFrequently:true})};
+  const m=ctx();
+  for(let x=b[0];x<=b[2];x++)for(let y=b[1];y<=b[3];y++){
+    const x0=-H+x*s,y0=H-y*s,ke=[x0,y0-s,x0+s,y0];m.clearRect(0,0,256,256);
+    for(const g of teile){if(!ol.extent.intersects(g.getExtent(),ke))continue;m.beginPath();
+      for(const r of g.getCoordinates()){r.forEach((c,i)=>m[i?'lineTo':'moveTo']((c[0]-x0)/res,(y0-c[1])/res));m.closePath()}m.fill('evenodd')}
+    const d=m.getImageData(0,0,256,256).data,maske=new Uint8Array(65536);let n=0;
+    for(let i=0;i<65536;i++)if(d[i*4+3]>127){maske[i]=1;n++}
+    if(n)jobs.push({x,y,maske,n,a:bodenflaeche(y0-s/2,res)});
+  }
+  let ges=0,ver=0,fertig=0;const v=ctx();
+  await parallel(jobs,12,async j=>{
+    const blob=await lade(VER+Z+'/'+j.y+'/'+j.x,'blob');let n=0;
+    if(blob){const u=URL.createObjectURL(blob),bild=new Image();bild.src=u;await bild.decode();URL.revokeObjectURL(u);
+      v.clearRect(0,0,256,256);v.drawImage(bild,0,0);const d=v.getImageData(0,0,256,256).data;for(let i=0;i<65536;i++)if(j.maske[i]&&d[i*4+3]>127)n++}
+    ges+=j.n*j.a;ver+=n*j.a;fort(++fertig/jobs.length);
+  });
+  return{ges,ver,grad:ver/ges*100,pixel:Math.sqrt(jobs[0].a)};
+}
+const el=(t,text,...k)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;e.append(...k);return e};
+const zahl=(n,d)=>n.toLocaleString('de-AT',{minimumFractionDigits:d,maximumFractionDigits:d});
+const ha=m=>zahl(m/1e4,m<1e5?2:1)+' ha';
+const melde=t=>$('erg').replaceChildren(el('p',t));
+const ergebnisse=new Map();let lauf=0;
+function anaAuf(){zu();$('ana').hidden=false;$('ana-auf').hidden=true;$('treffer').hidden=true;hinweis();
+  if(!wahlKG)melde('Name eingeben oder in die Karte tippen.');
+  ladeIndex().catch(()=>melde('Liste der Katastralgemeinden nicht erreichbar. Bitte später erneut versuchen.'))}
+function anaZu(){lauf++;$('ana').hidden=true;$('ana-auf').hidden=false;$('kgl').replaceChildren();wahlKG=null;kataster.changed();hinweis()}
+$('ana-auf').onclick=()=>{anaAuf();$('kgq').value='';if(innerWidth>=700)$('kgq').focus()};
+$('ana-zu').onclick=anaZu;
+$('kgq').oninput=async()=>{
+  const q=$('kgq').value.trim().toLowerCase();if(q.length<2)return $('kgl').replaceChildren();
+  let ix;try{ix=await ladeIndex()}catch(e){return}
+  if(q!==$('kgq').value.trim().toLowerCase())return;
+  const l=[...ix.kg.values()].filter(k=>k.nr.startsWith(q)||k.name.toLowerCase().includes(q))
+    .sort((a,b)=>(b.name.toLowerCase()===q)-(a.name.toLowerCase()===q)||(b.name.toLowerCase().startsWith(q))-(a.name.toLowerCase().startsWith(q))||a.name.localeCompare(b.name,'de')).slice(0,20);
+  $('erg').replaceChildren();
+  $('kgl').replaceChildren(...(l.length?l.map(k=>{const b=el('button',k.name+' ',el('small',k.nr+', Gemeinde '+gemeinde(ix,k)));b.onclick=()=>waehle(k.nr);return b}):[el('p','Keine Katastralgemeinde gefunden.')]));
+};
+$('kgq').onkeydown=e=>{if(e.key==='Enter')$('kgl').querySelector('button')?.click()};
+async function kgAnKarte(c,gst){
+  if(gst)return waehle(nr5(gst.get('kg')));
+  try{const ix=await ladeIndex();for(const k of ix.kg.values())if(ol.extent.containsCoordinate(k.ext,c)&&k.teile.some(g=>g.intersectsCoordinate(c)))return waehle(k.nr)}catch(e){}
+}
+async function waehle(nr){
+  const n=++lauf;$('kgl').replaceChildren();$('kgq').blur();melde('Wird geladen …');
+  try{
+    const ix=await ladeIndex();if(n!==lauf)return;
+    const k=ix.kg.get(nr);if(!k)return melde('Zu dieser KG-Nummer gibt es keine Grenze.');
+    wahlKG=nr;$('kgq').value=k.name;kataster.changed();
+    $('e-ver').checked=true;versiegelung.setVisible(true);
+    const breit=innerWidth>=700;view.fit(k.ext,{padding:breit?[80,300,60,380]:[80,30,340,30],duration:600,maxZoom:18});
+    const kopf=el('p',null,el('b',k.name),el('br'),el('small','KG '+k.nr+', Gemeinde '+gemeinde(ix,k)));
+    let e=ergebnisse.get(nr);
+    if(!e){
+      const b=el('progress');b.max=1;b.value=0;b.setAttribute('aria-label','Fortschritt');$('erg').replaceChildren(kopf,el('p','Versiegelung wird ausgezählt …'),b);
+      e=await versiegelungsgrad(k,w=>{if(n===lauf)b.value=w});ergebnisse.set(nr,e);
+    }
+    if(n!==lauf)return;
+    const b=el('progress');b.max=100;b.value=e.grad;b.setAttribute('aria-label','Versiegelungsgrad');
+    const st=el('strong',zahl(e.grad,1)+' %');
+    $('erg').replaceChildren(kopf,el('p',null,st,'der Fläche versiegelt'),b,
+      el('dl',null,el('dt','Versiegelt'),el('dd',ha(e.ver)),el('dt','Gesamtfläche'),el('dd',ha(e.ges)),el('dt','Österreich zum Vergleich'),el('dd','3,5 %')),
+      el('p',null,el('small','Stand 2022. Eigene Auszählung mit '+zahl(e.pixel,1)+' m Pixelgröße aus ÖROK-Monitoring (Umweltbundesamt) und KG-Grenze (BEV).')));
+  }catch(e){if(n===lauf){const b=el('button','Erneut versuchen');b.onclick=()=>waehle(nr);$('erg').replaceChildren(el('p','Die Daten konnten nicht vollständig geladen werden.'),b)}}
+}
 
 // Suche: Koordinaten, Photon, Reserve Nominatim (beide OpenStreetMap)
 const flieg=(lon,lat)=>view.animate({center:ol.proj.fromLonLat([lon,lat]),zoom:18,duration:600});
