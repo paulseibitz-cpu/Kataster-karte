@@ -18,6 +18,9 @@ button:hover{background:#eaf1ec}
 #treffer{top:66px;left:12px;right:12px;max-width:400px;overflow:hidden;z-index:3}
 #treffer button{display:block;width:100%;text-align:left;font-weight:400;color:inherit;border-radius:0}
 #treffer p{margin:0;padding:12px 14px}
+#treffer{max-height:calc(100dvh - 180px);overflow:auto}
+#treffer small{color:#5b6760;font-size:13px;display:block}
+#treffer .q{padding:6px 14px 10px;font-size:12px;color:#5b6760}
 #ebenen{top:12px;right:12px}
 #ebenen summary{list-style:none;padding:12px;min-height:46px;cursor:pointer;font-weight:600;color:#1f5a3d}
 #ebenen summary::-webkit-details-marker{display:none}
@@ -75,7 +78,7 @@ button:hover{background:#eaf1ec}
 </head>
 <body>
 <div id="map"></div>
-<form id="suche" class="box" role="search"><input id="q" type="search" placeholder="Ort oder Adresse" aria-label="Ort, Adresse oder Koordinaten suchen"><button>Suchen</button></form>
+<form id="suche" class="box" role="search"><input id="q" type="search" autocomplete="off" placeholder="Adresse, Grundstück" aria-label="Adresse, Ort, Grundstück oder Koordinaten suchen"><button>Suchen</button></form>
 <div id="treffer" class="box" hidden></div>
 <details id="ebenen" class="box"><summary>Ebenen</summary><div>
 <h2>Ein- und ausblenden</h2>
@@ -90,6 +93,7 @@ button:hover{background:#eaf1ec}
 <label><input type="radio" name="basis" value="luftbild" checked>Luftbild</label>
 <label><input type="radio" name="basis" value="karte">Karte</label>
 <label><input type="radio" name="basis" value="grau">Karte grau</label>
+<label><input type="radio" name="basis" value="osm">OpenStreetMap</label>
 <label><input type="radio" name="basis" value="aus">Aus</label>
 <h2>Deckkraft</h2>
 <label class="d" for="deck">Kataster</label><input type="range" id="deck" min="0.2" max="1" step="0.1" value="1">
@@ -111,7 +115,7 @@ if(!window.ol)$('hinweis').textContent='Karte nicht geladen. Internet prüfen.';
 // Grundkarten und Luftbild: basemap.at
 const BM='https://mapsneu.wien.gv.at/basemap/';
 const bm=(name,ext,visible,z)=>new ol.layer.Tile({visible,zIndex:z,source:new ol.source.XYZ({url:BM+name+'/normal/google3857/{z}/{y}/{x}.'+ext,maxZoom:19,attributions:'Luftbild, Karte: <a href="https://basemap.at" target="_blank" rel="noopener">basemap.at</a>'})});
-const basis={luftbild:bm('bmaporthofoto30cm','jpeg',true,0),karte:bm('geolandbasemap','png',false,0),grau:bm('bmapgrau','png',false,0)};
+const basis={luftbild:bm('bmaporthofoto30cm','jpeg',true,0),karte:bm('geolandbasemap','png',false,0),grau:bm('bmapgrau','png',false,0),osm:new ol.layer.Tile({visible:false,zIndex:0,source:new ol.source.OSM()})};
 const overlay=bm('bmapoverlay','png',true,3);
 
 // Versiegelung 2022: Kacheldienst des Umweltbundesamts (ÖROK-Monitoring), Zoomstufen 8 bis 17
@@ -149,9 +153,10 @@ function stil(f,res){
 // Tagesaktueller Kataster: Vektorkacheln des BEV
 const kataster=new ol.layer.VectorTile({zIndex:4,declutter:true,style:stil,source:new ol.source.VectorTile({format:new ol.format.MVT({layers:['gst','nfl','gnr','pg','kg']}),tileGrid:ol.tilegrid.createXYZ({tileSize:512,maxZoom:16}),url:'https://kataster.bev.gv.at/tiles/kataster/{z}/{x}/{y}.pbf',attributions:'Kataster: © <a href="https://www.bev.gv.at" target="_blank" rel="noopener">BEV</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>'})});
 
+const pin=new ol.layer.Vector({zIndex:9,source:new ol.source.Vector(),style:new Style({image:new ol.style.Circle({radius:9,fill:new Fill({color:'#0077ff'}),stroke:new Stroke({color:'#fff',width:3})})})});
 const at=ol.proj.transformExtent([9.4,46.3,17.2,49.1],'EPSG:4326','EPSG:3857');
 const view=new ol.View({center:ol.proj.fromLonLat([13.3,47.6]),zoom:7,maxZoom:21,minZoom:5});
-const map=new ol.Map({target:'map',layers:[...Object.values(basis),bauland,versiegelung,overlay,kataster],view,controls:ol.control.defaults.defaults({rotate:false,attributionOptions:{collapsible:false}}).extend([new ol.control.ScaleLine()])});
+const map=new ol.Map({target:'map',layers:[...Object.values(basis),bauland,versiegelung,overlay,kataster,pin],view,controls:ol.control.defaults.defaults({rotate:false,attributionOptions:{collapsible:false}}).extend([new ol.control.ScaleLine()])});
 view.fit(at,{size:map.getSize()});
 // Ausschnitt in der Adresse merken: #zoom/breite/länge
 const lage=location.hash.match(/^#([\d.]+)\/([\d.]+)\/([\d.]+)$/);
@@ -168,8 +173,11 @@ map.on('singleclick',e=>{
   const f=map.forEachFeatureAtPixel(e.pixel,x=>x.get('layer')==='gst'?x:undefined,{layerFilter:l=>l===kataster});
   if(!$('ana').hidden)return kgAnKarte(e.coordinate,f);
   if(!f)return zu();
+  zeigeGst(f,e.coordinate);
+});
+function zeigeGst(f,ort){
   wahl=key(f);kataster.changed();
-  const p=ol.proj.toLonLat(e.coordinate),i=$('info');i.replaceChildren();
+  const p=ol.proj.toLonLat(ort),i=$('info');i.replaceChildren();
   const h=document.createElement('h2');h.textContent='Grundstück '+f.get('gnr');
   const b=document.createElement('button');b.textContent='Schließen';b.onclick=zu;
   const d=document.createElement('dl'),st={G:'Grenzkataster',E:'Grundsteuerkataster'}[f.get('rstatus')]||f.get('rstatus');
@@ -179,12 +187,12 @@ map.on('singleclick',e=>{
   });
   const v=document.createElement('button');v.className='kgv';v.textContent='Versiegelung dieser KG';v.onclick=()=>{const n=nr5(f.get('kg'));zu();anaAuf();waehle(n)};
   $('ana-auf').hidden=true;i.append(h,b,d,v);i.hidden=false;hinweis();
-});
+}
 
 // Ebenen
 document.querySelectorAll('[name=basis]').forEach(r=>r.onchange=()=>{
   for(const k in basis)basis[k].setVisible(k===r.value);
-  foto=r.value==='luftbild';const eigen=r.value==='karte'||r.value==='grau';overlay.setVisible(!eigen&&$('e-txt').checked);$('e-txt').disabled=eigen;kataster.changed();
+  foto=r.value==='luftbild';const eigen=['karte','grau','osm'].includes(r.value);overlay.setVisible(!eigen&&$('e-txt').checked);$('e-txt').disabled=eigen;kataster.changed();
 });
 $('e-kat').onchange=e=>{zeigGst=e.target.checked;zu()};
 $('e-gnr').onchange=e=>{zeigNr=e.target.checked;kataster.changed()};
@@ -311,33 +319,85 @@ async function waehle(nr){
   }catch(e){if(n===lauf){const b=el('button','Erneut versuchen');b.onclick=()=>waehle(nr);$('erg').replaceChildren(el('p','Die Daten konnten nicht vollständig geladen werden.'),b)}}
 }
 
-// Suche: Koordinaten, Photon, Reserve Nominatim (beide OpenStreetMap)
+// Suche: Koordinaten, Grundstücke, Gemeinden und KGs aus BEV-Daten; Adressen über OpenStreetMap (Photon, Reserve Nominatim)
 const flieg=(lon,lat)=>view.animate({center:ol.proj.fromLonLat([lon,lat]),zoom:18,duration:600});
-function meld(t){const p=document.createElement('p');p.textContent=t;$('treffer').replaceChildren(p);$('treffer').hidden=false;hinweis()}
+const passe=e=>view.fit(e,{padding:[80,40,60,40],duration:600,maxZoom:19});
+function meld(t){$('treffer').replaceChildren(el('p',t));$('treffer').hidden=false;hinweis()}
+function setzePin(lon,lat){pin.getSource().clear();pin.getSource().addFeature(new ol.Feature(new ol.geom.Point(ol.proj.fromLonLat([lon,lat]))))}
+const adresse=o=>({text:o.text,info:'Adresse oder Ort',los(){setzePin(o.lon,o.lat);flieg(o.lon,o.lat)}});
 async function hol(u){const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.json()}
 async function photon(q){
   const j=await hol('https://photon.komoot.io/api/?lang=de&limit=10&bbox=9.4,46.3,17.2,49.1&q='+encodeURIComponent(q));
-  return j.features.filter(f=>f.properties.countrycode==='AT').map(f=>{const p=f.properties;return{
+  return j.features.filter(f=>f.properties.countrycode==='AT').slice(0,6).map(f=>{const p=f.properties;return adresse({
     text:[...new Set([p.name,[p.street,p.housenumber].filter(Boolean).join(' '),[p.postcode,p.city].filter(Boolean).join(' '),p.state].filter(Boolean))].join(', '),
-    lon:f.geometry.coordinates[0],lat:f.geometry.coordinates[1]}});
+    lon:f.geometry.coordinates[0],lat:f.geometry.coordinates[1]})});
 }
 async function nominatim(q){
   const j=await hol('https://nominatim.openstreetmap.org/search?format=json&accept-language=de&countrycodes=at&limit=5&q='+encodeURIComponent(q));
-  return j.map(f=>({text:f.display_name,lon:+f.lon,lat:+f.lat}));
+  return j.map(f=>adresse({text:f.display_name,lon:+f.lon,lat:+f.lat}));
 }
-$('suche').onsubmit=async e=>{
-  e.preventDefault();const q=$('q').value.trim();if(!q)return;
-  $('q').blur();
+const klein=t=>String(t||'').toLowerCase();
+function gemeinden(ix){
+  if(!ix.gem){ix.gem=[];const nach=new Map();
+    for(const o of ix.pg){const e=o.g.getExtent(),l=nach.get(o.name)||[];const v=l.find(x=>ol.extent.intersects(ol.extent.buffer(x.ext,500),e));
+      if(v)ol.extent.extend(v.ext,e);else{const n={name:o.name,ext:e.slice()};l.push(n);ix.gem.push(n)}nach.set(o.name,l)}}
+  return ix.gem;
+}
+// Grundstück suchen: Kacheln der KG laden, bis die Nummer gefunden ist
+const mvtGst=new ol.format.MVT({featureClass:ol.Feature,layers:['gst']});
+async function findeGst(kg,nr){
+  const b=bereich(kg.ext,13),s=2*H/2**13,k=[];for(let x=b[0];x<=b[2];x++)for(let y=b[1];y<=b[3];y++)k.push([x,y]);
+  let da=null;
+  await parallel(k,6,async([x,y])=>{if(da)return;const d=await lade(KAT+'13/'+x+'/'+y+'.pbf','arrayBuffer');if(!d||da)return;
+    for(const f of mvtGst.readFeatures(d,{extent:[-H+x*s,H-(y+1)*s,-H+(x+1)*s,H-y*s],featureProjection:'EPSG:3857'}))if(nr5(f.get('kg'))===kg.nr&&String(f.get('gnr'))===nr){da=f;return}});
+  return da;
+}
+async function zumGst(kg,nr){
+  meld('Grundstück '+nr+' wird gesucht …');
+  try{const f=await findeGst(kg,nr);
+    if(!f)return meld('Grundstück '+nr+' gibt es in der KG '+kg.name+' nicht.');
+    $('treffer').hidden=true;pin.getSource().clear();if(!$('ana').hidden)anaZu();
+    const g=f.getGeometry();passe(g.getExtent());
+    zeigeGst(f,flaechen(g).sort((a,b)=>b.getArea()-a.getArea())[0].getInteriorPoint().getCoordinates().slice(0,2));
+  }catch(e){meld('Die Katasterdaten sind gerade nicht erreichbar.')}
+}
+async function lokal(q){
+  const ix=await ladeIndex(),w=klein(q),aus=[];
+  const m=q.match(/^(.+?)[\s,]+(\.?\d+(?:\/\d+)?)$/);
+  if(m)for(const k of ix.kg.values())if(k.nr===m[1]||klein(k.name)===klein(m[1]))aus.push({text:'Grundstück '+m[2],info:'KG '+k.name+' ('+k.nr+'), Gemeinde '+gemeinde(ix,k),los:()=>zumGst(k,m[2])});
+  const rang=n=>klein(n)===w?0:klein(n).startsWith(w)?1:2;
+  const sort=(a,b)=>rang(a.name)-rang(b.name)||a.name.localeCompare(b.name,'de');
+  gemeinden(ix).filter(g=>klein(g.name).includes(w)).sort(sort).slice(0,3).forEach(g=>aus.push({text:g.name,info:'Gemeinde',los:()=>{pin.getSource().clear();passe(g.ext)}}));
+  [...ix.kg.values()].filter(k=>k.nr===q||klein(k.name).includes(w)).sort(sort).slice(0,4).forEach(k=>aus.push({text:k.name,info:'Katastralgemeinde '+k.nr+', Gemeinde '+gemeinde(ix,k),los:()=>{pin.getSource().clear();passe(k.ext)}}));
+  return aus;
+}
+function zeigeTreffer(l,osm){
+  $('treffer').replaceChildren(...l.map(o=>{const b=el('button',o.text,el('small',o.info));b.type='button';b.onclick=()=>{$('treffer').hidden=true;$('q').blur();o.los();hinweis()};return b}),
+    ...(osm?[el('p','Adressen: © OpenStreetMap-Mitwirkende')]:[]));
+  if(osm)$('treffer').lastChild.className='q';
+  $('treffer').hidden=false;$('treffer').scrollTop=0;hinweis();
+}
+let suchlauf=0,warte;
+async function suche(q,fertig){
+  const n=++suchlauf;let a=[],o=[],fehler=false;
+  if(fertig)meld('Suche läuft …');
+  await Promise.all([
+    lokal(q).then(l=>{a=l;if(n===suchlauf&&l.length)zeigeTreffer([...a,...o],o.length)}).catch(()=>{}),
+    photon(q).catch(e=>{if(fertig)return nominatim(q);throw e}).then(l=>{o=l;if(n===suchlauf&&l.length)zeigeTreffer([...a,...o],true)}).catch(()=>{fehler=true})]);
+  if(n!==suchlauf||a.length||o.length)return;
+  if(fertig)meld(fehler?'Adresssuche nicht erreichbar. Orte, Grundstücke (z. B. Geidorf 804/4) und Koordinaten gehen trotzdem.':'Nichts gefunden. Versuche es mit Ort und Straße.');
+  else $('treffer').hidden=true;
+}
+$('q').oninput=()=>{clearTimeout(warte);suchlauf++;const q=$('q').value.trim();
+  if(q.length<3){$('treffer').hidden=true;if(!q)pin.getSource().clear();return hinweis()}
+  warte=setTimeout(()=>suche(q,false),350)};
+$('suche').onsubmit=e=>{
+  e.preventDefault();clearTimeout(warte);const q=$('q').value.trim();if(!q)return;
   const k=q.match(/^(4[6-9][.]\d+)[\s,;]+(\d{1,2}[.]\d+)$/);
-  if(k){$('treffer').hidden=true;return flieg(+k[2],+k[1])}
-  meld('Suche läuft …');
-  try{
-    let l;try{l=await photon(q)}catch(x){l=await nominatim(q)}
-    if(!l.length)return meld('Nichts gefunden. Versuche es mit Ort und Straße.');
-    $('treffer').replaceChildren(...l.slice(0,5).map(o=>{const b=document.createElement('button');b.type='button';b.textContent=o.text;b.onclick=()=>{$('treffer').hidden=true;flieg(o.lon,o.lat)};return b}));
-  }catch(x){meld('Adresssuche nicht erreichbar. Koordinaten wie 47.0707, 15.4395 funktionieren trotzdem.')}
+  if(k){suchlauf++;$('treffer').hidden=true;$('q').blur();setzePin(+k[2],+k[1]);return flieg(+k[2],+k[1])}
+  suche(q,true);
 };
-$('ort').onclick=()=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>flieg(p.coords.longitude,p.coords.latitude),()=>meld('Standort nicht verfügbar. Bitte im Browser freigeben.'),{enableHighAccuracy:true,timeout:10000}):meld('Dieser Browser kennt keinen Standort.');
+$('ort').onclick=()=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>{setzePin(p.coords.longitude,p.coords.latitude);flieg(p.coords.longitude,p.coords.latitude)},()=>meld('Standort nicht verfügbar. Bitte im Browser freigeben.'),{enableHighAccuracy:true,timeout:10000}):meld('Dieser Browser kennt keinen Standort.');
 </script>
 </body>
 </html>

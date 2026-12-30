@@ -10,6 +10,8 @@ Webkarte mit tagesaktuellem Kataster, Luftbild und Versiegelung. Eine einzige Da
 | Luftbild, Karten, Straßen und Namen | basemap.at | CC BY 4.0 |
 | Versiegelung 2022 | ÖROK-Monitoring 2025, Bearbeitung Umweltbundesamt | CC BY 4.0 |
 | Bauland Steiermark | Land Steiermark, GIS-Steiermark (Flächenwidmungsplan) | CC BY 4.0 |
+| OpenStreetMap-Karte | OpenStreetMap-Mitwirkende | ODbL (Daten), CC BY-SA (Karte) |
+| Suche nach Gemeinden, KGs, Grundstücken | BEV, Vektorkacheln | CC BY 4.0 |
 | Adresssuche | Photon, Reserve Nominatim (OpenStreetMap) | ODbL |
 
 ## Analyse Versiegelung je Katastralgemeinde
