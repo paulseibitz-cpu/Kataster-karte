@@ -153,7 +153,10 @@ const at=ol.proj.transformExtent([9.4,46.3,17.2,49.1],'EPSG:4326','EPSG:3857');
 const view=new ol.View({center:ol.proj.fromLonLat([13.3,47.6]),zoom:7,maxZoom:21,minZoom:5});
 const map=new ol.Map({target:'map',layers:[...Object.values(basis),bauland,versiegelung,overlay,kataster],view,controls:ol.control.defaults.defaults({rotate:false,attributionOptions:{collapsible:false}}).extend([new ol.control.ScaleLine()])});
 view.fit(at,{size:map.getSize()});
-try{map.addInteraction(new ol.interaction.Link({replace:true,params:['x','y','z']}));}catch(e){}
+// Ausschnitt in der Adresse merken: #zoom/breite/länge
+const lage=location.hash.match(/^#([\d.]+)\/([\d.]+)\/([\d.]+)$/);
+if(lage){view.setCenter(ol.proj.fromLonLat([+lage[3],+lage[2]]));view.setZoom(+lage[1])}
+map.on('moveend',()=>{const c=ol.proj.toLonLat(view.getCenter());try{history.replaceState(null,'','#'+view.getZoom().toFixed(2)+'/'+c[1].toFixed(5)+'/'+c[0].toFixed(5))}catch(e){}});
 const hinweis=()=>{$('hinweis').hidden=view.getZoom()>=14||!$('info').hidden||!$('ana').hidden||!$('treffer').hidden};
 map.on('moveend',hinweis);
 if(innerWidth>=700)$('ebenen').open=true;
