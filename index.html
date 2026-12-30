@@ -345,17 +345,21 @@ function gemeinden(ix){
 }
 // Grundstück suchen: Kacheln der KG laden, bis die Nummer gefunden ist
 const mvtGst=new ol.format.MVT({featureClass:ol.Feature,layers:['gst']});
+// Grobe Zoomstufen lassen kleine Grundstücke weg, daher von 14 bis 16 verfeinern
 async function findeGst(kg,nr){
-  const b=bereich(kg.ext,13),s=2*H/2**13,k=[];for(let x=b[0];x<=b[2];x++)for(let y=b[1];y<=b[3];y++)k.push([x,y]);
+  for(const z of [14,15,16]){if(z>14&&anzahl(kg.ext,z)>500)break;const f=await sucheGst(kg,nr,z);if(f)return f}
+}
+async function sucheGst(kg,nr,z){
+  const b=bereich(ol.extent.buffer(kg.ext,100),z),s=2*H/2**z,k=[];for(let x=b[0];x<=b[2];x++)for(let y=b[1];y<=b[3];y++)k.push([x,y]);
   let da=null;
-  await parallel(k,6,async([x,y])=>{if(da)return;const d=await lade(KAT+'13/'+x+'/'+y+'.pbf','arrayBuffer');if(!d||da)return;
+  await parallel(k,6,async([x,y])=>{if(da)return;const d=await lade(KAT+z+'/'+x+'/'+y+'.pbf','arrayBuffer');if(!d||da)return;
     for(const f of mvtGst.readFeatures(d,{extent:[-H+x*s,H-(y+1)*s,-H+(x+1)*s,H-y*s],featureProjection:'EPSG:3857'}))if(nr5(f.get('kg'))===kg.nr&&String(f.get('gnr'))===nr){da=f;return}});
   return da;
 }
 async function zumGst(kg,nr){
   meld('Grundstück '+nr+' wird gesucht …');
   try{const f=await findeGst(kg,nr);
-    if(!f)return meld('Grundstück '+nr+' gibt es in der KG '+kg.name+' nicht.');
+    if(!f)return meld('Grundstück '+nr+' in der KG '+kg.name+' nicht gefunden. Bitte Nummer prüfen.');
     $('treffer').hidden=true;pin.getSource().clear();if(!$('ana').hidden)anaZu();
     const g=f.getGeometry();passe(g.getExtent());
     zeigeGst(f,flaechen(g).sort((a,b)=>b.getArea()-a.getArea())[0].getInteriorPoint().getCoordinates().slice(0,2));
