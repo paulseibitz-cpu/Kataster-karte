@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kataster, Luftbild und Versiegelung Österreich</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.2.1/ol.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:15px/1.4 system-ui,sans-serif;color:#1d2521}
+#map{position:fixed;inset:0;background:#fff}
+.box{position:fixed;background:#fff;border-radius:10px;box-shadow:0 2px 10px #0004;z-index:2}
+#suche{top:12px;left:12px;right:104px;max-width:400px;display:flex}
+#suche input{flex:1;min-width:0;border:0;background:none;padding:12px 0 12px 14px;font:inherit;font-size:16px;border-radius:10px}
+button{border:0;background:none;font:inherit;font-weight:600;color:#1f5a3d;padding:10px 14px;min-height:44px;cursor:pointer;border-radius:10px}
+button:hover{background:#eaf1ec}
+:focus-visible{outline:2px solid #1f5a3d;outline-offset:-2px}
+#treffer{top:66px;left:12px;right:12px;max-width:400px;overflow:hidden;z-index:3}
+#treffer button{display:block;width:100%;text-align:left;font-weight:400;color:inherit;border-radius:0}
+#treffer p{margin:0;padding:12px 14px}
+#ebenen{top:12px;right:12px}
+#ebenen summary{list-style:none;padding:12px;min-height:46px;cursor:pointer;font-weight:600;color:#1f5a3d}
+#ebenen summary::-webkit-details-marker{display:none}
+#ebenen[open]{z-index:4}
+#ebenen div{padding:0 14px 12px;width:260px;max-height:calc(100dvh - 260px);overflow:auto}
+#ebenen h2{font-size:13px;font-weight:600;color:#5b6760;margin:12px 0 2px;border-top:1px solid #d8dfda;padding-top:10px}
+#ebenen h2:first-child{margin-top:0}
+#ebenen label{display:flex;gap:10px;align-items:center;min-height:36px}
+#ebenen input{accent-color:#1f5a3d;width:18px;height:18px}
+#ebenen .s{justify-content:space-between;min-height:42px;cursor:pointer}
+#ebenen .d{min-height:28px}
+#ebenen .s input{appearance:none;-webkit-appearance:none;flex:none;width:44px;height:26px;margin:0;border-radius:13px;background:#8b968f;position:relative;cursor:pointer;transition:background .15s}
+#ebenen .s input::before{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s}
+#ebenen .s input:checked{background:#1f5a3d}
+#ebenen .s input:checked::before{transform:translateX(18px)}
+#ebenen .s input:disabled{opacity:.4}
+#ebenen i{display:inline-block;width:12px;height:12px;border-radius:2px;background:#f00;margin-left:4px}
+#ebenen input[type=range]{width:100%}
+#info{left:12px;bottom:44px;width:min(340px,calc(100% - 24px));padding:14px 16px;z-index:3}
+#info h2{margin:0 90px 6px 0;font-size:18px}
+#info dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;margin:0}
+#info dt{color:#5b6760}
+#info dd{margin:0}
+#info button{position:absolute;top:4px;right:4px}
+#hinweis{left:50%;transform:translateX(-50%);top:68px;padding:8px 14px;white-space:nowrap}
+#ort{right:12px;bottom:44px}
+[hidden]{display:none!important}
+.ol-zoom{top:auto;left:auto;right:12px;bottom:100px}
+.ol-zoom button{width:44px;height:44px;font-size:20px}
+.ol-attribution{font-size:11px}
+.ol-scale-line{left:12px;bottom:26px;background:#fffc}
+.ol-scale-line-inner{color:#1d2521;border-color:#1d2521}
+@media(min-width:700px){.ol-scale-line{bottom:8px}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<form id="suche" class="box" role="search"><input id="q" type="search" placeholder="Ort oder Adresse" aria-label="Ort, Adresse oder Koordinaten suchen"><button>Suchen</button></form>
+<div id="treffer" class="box" hidden></div>
+<details id="ebenen" class="box"><summary>Ebenen</summary><div>
+<h2>Ein- und ausblenden</h2>
+<label class="s">Grundstücke<input type="checkbox" role="switch" id="e-kat" checked></label>
+<label class="s">Grundstücksnummern<input type="checkbox" role="switch" id="e-gnr" checked></label>
+<label class="s">Gebäude und Nutzung<input type="checkbox" role="switch" id="e-nfl" checked></label>
+<label class="s"><span>Versiegelung 2022 <i></i></span><input type="checkbox" role="switch" id="e-ver"></label>
+<label class="s">Straßen und Namen<input type="checkbox" role="switch" id="e-txt" checked></label>
+<h2>Hintergrund</h2>
+<label><input type="radio" name="basis" value="luftbild" checked>Luftbild</label>
+<label><input type="radio" name="basis" value="karte">Karte</label>
+<label><input type="radio" name="basis" value="grau">Karte grau</label>
+<label><input type="radio" name="basis" value="aus">Aus</label>
+<h2>Deckkraft</h2>
+<label class="d" for="deck">Kataster</label><input type="range" id="deck" min="0.2" max="1" step="0.1" value="1">
+<label class="d" for="deckv">Versiegelung</label><input type="range" id="deckv" min="0.2" max="1" step="0.1" value="0.5">
+</div></details>
+<div id="info" class="box" hidden aria-live="polite"></div>
+<div id="hinweis" class="box">Für Grundstücke näher zoomen</div>
+<button id="ort" class="box">Standort</button>
+<script src="https://cdn.jsdelivr.net/npm/ol@10.2.1/dist/ol.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+if(!window.ol)$('hinweis').textContent='Karte nicht geladen. Internet prüfen.';
+
+// Grundkarten und Luftbild: basemap.at
+const BM='https://mapsneu.wien.gv.at/basemap/';
+const bm=(name,ext,visible,z)=>new ol.layer.Tile({visible,zIndex:z,source:new ol.source.XYZ({url:BM+name+'/normal/google3857/{z}/{y}/{x}.'+ext,maxZoom:19,attributions:'Luftbild, Karte: <a href="https://basemap.at" target="_blank" rel="noopener">basemap.at</a>'})});
+const basis={luftbild:bm('bmaporthofoto30cm','jpeg',true,0),karte:bm('geolandbasemap','png',false,0),grau:bm('bmapgrau','png',false,0)};
+const overlay=bm('bmapoverlay','png',true,3);
+
+// Versiegelung 2022: Kacheldienst des Umweltbundesamts (ÖROK-Monitoring), Zoomstufen 8 bis 17
+const versiegelung=new ol.layer.Tile({visible:false,opacity:.5,zIndex:1,source:new ol.source.XYZ({url:'https://tiles.arcgis.com/tiles/JhrnFQUbVgiJfOG5/arcgis/rest/services/VER_2022_AT_tif_nurvers/MapServer/tile/{z}/{y}/{x}',minZoom:8,maxZoom:17,attributions:'Versiegelung: <a href="https://www.oerok.gv.at/monitoring-flaecheninanspruchnahme" target="_blank" rel="noopener">ÖROK-Monitoring 2025, Umweltbundesamt</a>, CC BY 4.0'})});
+
+// Darstellung des Katasters
+let foto=true,zeigNfl=true,zeigNr=true,zeigGst=true,wahl=null;
+const key=f=>f.get('kg')+'|'+f.get('gnr');
+const {Style,Stroke,Fill,Text}=ol.style;
+const leer=new Fill({color:'rgba(0,0,0,0)'});
+function stil(f,res){
+  const l=f.get('layer'),linie=foto?'#ffe45c':'#7a2e12';
+  if(l==='gst'){
+    if(!zeigGst)return;
+    const an=wahl&&key(f)===wahl;
+    return new Style({zIndex:an?5:2,fill:an?new Fill({color:'rgba(0,200,255,.3)'}):leer,stroke:new Stroke({color:an?'#00c8ff':linie,width:an?3:res<1?1.4:.8})});
+  }
+  if(l==='nfl'){
+    if(!zeigNfl||res>1.3)return;
+    const geb=+f.get('ns')===41;
+    return new Style({zIndex:geb?3:1,stroke:new Stroke({color:geb?(foto?'#fff':'#333'):(foto?'rgba(170,255,170,.7)':'rgba(40,120,60,.6)'),width:geb?1.4:.7})});
+  }
+  if(l==='gnr'&&zeigNr&&res<1.3)return new Style({zIndex:9,text:new Text({text:String(f.get('gnr')||''),font:(res<.35?'600 14px':'600 11px')+' system-ui,sans-serif',rotation:-(+f.get('rot')||0)*Math.PI/180,fill:new Fill({color:'#111'}),stroke:new Stroke({color:'#fff',width:3})})});
+  if(l==='pg'&&zeigGst&&res>9&&res<400)return new Style({stroke:new Stroke({color:foto?'rgba(255,255,255,.65)':'rgba(120,40,20,.5)',width:.8})});
+}
+
+// Tagesaktueller Kataster: Vektorkacheln des BEV
+const kataster=new ol.layer.VectorTile({zIndex:4,declutter:true,style:stil,source:new ol.source.VectorTile({format:new ol.format.MVT({layers:['gst','nfl','gnr','pg']}),tileGrid:ol.tilegrid.createXYZ({tileSize:512,maxZoom:16}),url:'https://kataster.bev.gv.at/tiles/kataster/{z}/{x}/{y}.pbf',attributions:'Kataster: © <a href="https://www.bev.gv.at" target="_blank" rel="noopener">BEV</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>'})});
+
+const at=ol.proj.transformExtent([9.4,46.3,17.2,49.1],'EPSG:4326','EPSG:3857');
+const view=new ol.View({center:ol.proj.fromLonLat([13.3,47.6]),zoom:7,maxZoom:21,minZoom:5});
+const map=new ol.Map({target:'map',layers:[...Object.values(basis),versiegelung,overlay,kataster],view,controls:ol.control.defaults.defaults({rotate:false,attributionOptions:{collapsible:false}}).extend([new ol.control.ScaleLine()])});
+view.fit(at,{size:map.getSize()});
+try{map.addInteraction(new ol.interaction.Link({replace:true,params:['x','y','z']}));}catch(e){}
+const hinweis=()=>{$('hinweis').hidden=view.getZoom()>=14||!$('info').hidden||!$('treffer').hidden};
+map.on('moveend',hinweis);
+if(innerWidth>=700)$('ebenen').open=true;
+
+// Grundstück antippen
+function zu(){$('info').hidden=true;wahl=null;kataster.changed();hinweis()}
+map.on('singleclick',e=>{
+  $('treffer').hidden=true;if(innerWidth<700)$('ebenen').open=false;
+  const f=map.forEachFeatureAtPixel(e.pixel,x=>x.get('layer')==='gst'?x:undefined,{layerFilter:l=>l===kataster});
+  if(!f)return zu();
+  wahl=key(f);kataster.changed();
+  const p=ol.proj.toLonLat(e.coordinate),i=$('info');i.replaceChildren();
+  const h=document.createElement('h2');h.textContent='Grundstück '+f.get('gnr');
+  const b=document.createElement('button');b.textContent='Schließen';b.onclick=zu;
+  const d=document.createElement('dl'),st={G:'Grenzkataster',E:'Grundsteuerkataster'}[f.get('rstatus')]||f.get('rstatus');
+  [['KG-Nummer',f.get('kg')],['Einlagezahl',f.get('ez')],['Status',st],['Koordinaten',p[1].toFixed(5)+', '+p[0].toFixed(5)]].forEach(([k,v])=>{
+    if(v==null||v==='')return;
+    const t=document.createElement('dt'),w=document.createElement('dd');t.textContent=k;w.textContent=v;d.append(t,w);
+  });
+  i.append(h,b,d);i.hidden=false;hinweis();
+});
+
+// Ebenen
+document.querySelectorAll('[name=basis]').forEach(r=>r.onchange=()=>{
+  for(const k in basis)basis[k].setVisible(k===r.value);
+  foto=r.value==='luftbild';const eigen=r.value==='karte'||r.value==='grau';overlay.setVisible(!eigen&&$('e-txt').checked);$('e-txt').disabled=eigen;kataster.changed();
+});
+$('e-kat').onchange=e=>{zeigGst=e.target.checked;zu()};
+$('e-gnr').onchange=e=>{zeigNr=e.target.checked;kataster.changed()};
+$('e-ver').onchange=e=>versiegelung.setVisible(e.target.checked);
+$('deckv').oninput=e=>versiegelung.setOpacity(+e.target.value);
+$('e-nfl').onchange=e=>{zeigNfl=e.target.checked;kataster.changed()};
+$('e-txt').onchange=e=>overlay.setVisible(e.target.checked);
+$('deck').oninput=e=>kataster.setOpacity(+e.target.value);
+
+// Suche: Koordinaten, Photon, Reserve Nominatim (beide OpenStreetMap)
+const flieg=(lon,lat)=>view.animate({center:ol.proj.fromLonLat([lon,lat]),zoom:18,duration:600});
+function meld(t){const p=document.createElement('p');p.textContent=t;$('treffer').replaceChildren(p);$('treffer').hidden=false;hinweis()}
+async function hol(u){const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.json()}
+async function photon(q){
+  const j=await hol('https://photon.komoot.io/api/?lang=de&limit=10&bbox=9.4,46.3,17.2,49.1&q='+encodeURIComponent(q));
+  return j.features.filter(f=>f.properties.countrycode==='AT').map(f=>{const p=f.properties;return{
+    text:[...new Set([p.name,[p.street,p.housenumber].filter(Boolean).join(' '),[p.postcode,p.city].filter(Boolean).join(' '),p.state].filter(Boolean))].join(', '),
+    lon:f.geometry.coordinates[0],lat:f.geometry.coordinates[1]}});
+}
+async function nominatim(q){
+  const j=await hol('https://nominatim.openstreetmap.org/search?format=json&accept-language=de&countrycodes=at&limit=5&q='+encodeURIComponent(q));
+  return j.map(f=>({text:f.display_name,lon:+f.lon,lat:+f.lat}));
+}
+$('suche').onsubmit=async e=>{
+  e.preventDefault();const q=$('q').value.trim();if(!q)return;
+  $('q').blur();
+  const k=q.match(/^(4[6-9][.]\d+)[\s,;]+(\d{1,2}[.]\d+)$/);
+  if(k){$('treffer').hidden=true;return flieg(+k[2],+k[1])}
+  meld('Suche läuft …');
+  try{
+    let l;try{l=await photon(q)}catch(x){l=await nominatim(q)}
+    if(!l.length)return meld('Nichts gefunden. Versuche es mit Ort und Straße.');
+    $('treffer').replaceChildren(...l.slice(0,5).map(o=>{const b=document.createElement('button');b.type='button';b.textContent=o.text;b.onclick=()=>{$('treffer').hidden=true;flieg(o.lon,o.lat)};return b}));
+  }catch(x){meld('Adresssuche nicht erreichbar. Koordinaten wie 47.0707, 15.4395 funktionieren trotzdem.')}
+};
+$('ort').onclick=()=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>flieg(p.coords.longitude,p.coords.latitude),()=>meld('Standort nicht verfügbar. Bitte im Browser freigeben.'),{enableHighAccuracy:true,timeout:10000}):meld('Dieser Browser kennt keinen Standort.');
+</script>
+</body>
+</html>
