@@ -338,10 +338,12 @@ async function waehle(nr){
   }catch(e){if(n===lauf){const b=el('button','Erneut versuchen');b.onclick=()=>waehle(nr);$('erg').replaceChildren(el('p','Die Daten konnten nicht vollständig geladen werden.'),b)}}
 }
 
-// Entwicklung (Steiermark): Welche 2022 versiegelten Flächen waren in älteren Infrarot-Luftbildern noch bewachsen?
-// Index (NIR-Rot)/(NIR+Rot); Schwelle je Flug nach Otsu, versiegelte und übrige Pixel gleich gewichtet.
-// Anteil = amtlicher Wert 2022 × Erkennungsrate des Flugs / Erkennungsrate 2022-2024
+// Entwicklung (Steiermark): Seit wann sind die 2022 versiegelten Flächen versiegelt? Auswertung der Infrarot-Luftbilder ab 2008.
+// Offen ist eine Fläche in einem Flug, wenn sie bewachsen ist (Index (NIR-Rot)/(NIR+Rot), Schwelle je Flug nach Otsu)
+// oder offener Boden wie ein Acker (wärmerer Farbton als versiegelte Flächen und glatte Oberfläche).
+// War sie in einem späteren Flug noch offen, gilt sie auch davor als unversiegelt: so zählen abgeerntete Äcker nicht als versiegelt.
 const FLUG=[['2008_2011',7],['2011_2013',6],['2013_2015',5],['2016_2018',4],['2019_2021',3],['2022_2024',2]];
+let BODEN=[12,9]; // offener Boden: Mindestabstand im Farbton, höchste Streuung der Helligkeit
 const STMK_Q='Luftbild: CC BY 4.0, <a href="https://data.steiermark.gv.at" target="_blank" rel="noopener">Land Steiermark</a>';
 const neuLayer=new ol.layer.Group({zIndex:3.5});map.addLayer(neuLayer);
 async function ladeBild(url){
@@ -385,36 +387,48 @@ async function entwicklung(e,fort,gilt){
   });
   const px=bodenflaeche((ext[1]+ext[3])/2,res),nv=bl.reduce((a,q)=>a+q.n,0);
   if(nv*px<1e4)throw new Error('klein');
-  let fertig=0;const ges=bl.length*FLUG.length,werte=[];let erste,letzte;
-  for(const p of FLUG){
-    const hv=new Array(256).fill(0),hu=new Array(256).fill(0),ix=new Map();let leerV=0;
+  const R={16:3,15:2,14:1}[Z],voll=(2*R+1)**2,I=new Float64Array((G+1)*(G+1)),J=new Float64Array((G+1)*(G+1));
+  const summe=(A,f)=>{for(let y=0;y<G;y++){let r=0;for(let x=0;x<G;x++){r+=f(y*G+x);A[(y+1)*(G+1)+x+1]=A[y*(G+1)+x+1]+r}}};
+  const fenster=(A,x,y)=>{const l=Math.max(0,x-R),o=Math.max(0,y-R),re=Math.min(G,x+R+1),u=Math.min(G,y+R+1);return[A[u*(G+1)+re]-A[o*(G+1)+re]-A[u*(G+1)+l]+A[o*(G+1)+l],(re-l)*(u-o)]};
+  let fertig=0;const ges=bl.length*FLUG.length,da=[],LETZT=FLUG.length-1;
+  for(const q of bl){q.gruen=new Uint8Array(N);q.boden=new Uint8Array(N)}
+  for(let fl=0;fl<FLUG.length;fl++){
+    const p=FLUG[fl],hv=new Array(256).fill(0),hu=new Array(256).fill(0),roh=new Map();let leerV=0;
     await parallel(bl,4,async q=>{
       pruef();const c=ctx(),bild=await ladeBild('https://gis.stmk.gv.at/image/rest/services/OGD_DOP/Falschfarben_'+p[0]+'/ImageServer/exportImage?bbox='+q.ke+'&bboxSR=3857&imageSR=3857&size=512,512&format=jpg&compressionQuality=90&interpolation=RSP_BilinearInterpolation&f=image');
       if(bild)c.drawImage(bild,0,0);
-      const d=c.getImageData(0,0,G,G).data,a=new Uint8Array(N);
-      for(let i=0;i<N;i++){if(!q.k[i])continue;const n=d[i*4],r=d[i*4+1],g=n+r+d[i*4+2];
+      const d=c.getImageData(0,0,G,G).data,a=new Uint8Array(N),w=new Uint8Array(N),t=new Uint8Array(N);
+      const hell=i=>(d[i*4]+d[i*4+1]+d[i*4+2])/3;summe(I,hell);summe(J,i=>hell(i)**2);
+      for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=y*G+x;if(!q.k[i])continue;const n=d[i*4],r=d[i*4+1],b=d[i*4+2],g=n+r+b;
         if(g<6||g>759){if(q.k[i]===2)leerV++;continue}
-        const w=Math.max(1,Math.min(254,Math.round(((n-r)/(n+r+1)+1)*127)));a[i]=w;(q.k[i]===2?hv:hu)[w]++}
-      ix.set(q,a);fort(++fertig/ges);
+        a[i]=Math.max(1,Math.min(254,Math.round(((n-r)/(n+r+1)+1)*127)));(q.k[i]===2?hv:hu)[a[i]]++;
+        w[i]=Math.max(0,Math.min(255,Math.round(128+(r-b)/(r+b+1)*500)));
+        const [m1,m]=fenster(I,x,y),m2=fenster(J,x,y)[0];t[i]=Math.min(255,Math.sqrt(Math.max(0,m2/m-(m1/m)**2))*4)}
+      roh.set(q,{a,w,t});fort(++fertig/ges);
     });
     if(leerV>nv*.1)continue;
-    const T=schwelle(hv,hu);let n=0,t=0;hv.forEach((x,i)=>{t+=x;if(i<=T)n+=x});
-    const w={p,T,ix,rate:n/t,jahr:await flugjahr(p,ext)};werte.push(w);
-    if(!erste)erste=w;else{if(letzte)letzte.ix=null;letzte=w}
+    const T=schwelle(hv,hu),hw=new Array(256).fill(0);let nw=0;
+    for(const q of bl){const o=roh.get(q);for(let i=0;i<N;i++)if(q.k[i]===2&&o.a[i]&&o.a[i]<=T){hw[o.w[i]]++;nw++}}
+    let med=0;for(let c=0;med<255&&(c+=hw[med])<nw/2;)med++;
+    for(const q of bl){const o=roh.get(q),istB=i=>o.a[i]&&o.a[i]<=T&&o.w[i]>=med+BODEN[0]&&o.t[i]<=BODEN[1]*4?1:0;
+      summe(I,i=>o.a[i]>T?1:0);summe(J,istB);
+      for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=y*G+x;if(!q.k[i])continue;const [g,m]=fenster(I,x,y);
+        if(o.a[i]>T&&g>=.6*m)q.gruen[i]|=1<<fl;if(fenster(J,x,y)[0]>=.6*m)q.boden[i]|=1<<fl}}
+    da.push({fl,flug:p[0],jahr:await flugjahr(p,ext),T,med});
   }
-  if(!letzte||letzte.p!==FLUG.at(-1)||!letzte.rate)throw new Error('luecke');
-  // Karte: zusammenhängende Flächen, die im ersten Flug bewachsen und im letzten versiegelt sind
-  const R={16:3,15:2,14:1}[Z],voll=(2*R+1)**2,bilder=[];let neu=0;
+  if(da.length<2||da.at(-1).fl!==LETZT)throw new Error('luecke');
+  // Je Pixel der letzte Flug, in dem die Fläche noch offen war
+  const ab=new Array(FLUG.length).fill(0),erster=da[0].fl,bilder=[];let neu=0;
   for(const q of bl){
-    const a=erste.ix.get(q),z=letzte.ix.get(q),I=new Uint32Array((G+1)*(G+1)),c=ctx(),im=c.createImageData(G,G);let n=0;
-    const ist=i=>q.k[i]===2&&a[i]>erste.T&&z[i]>0&&z[i]<=letzte.T;
-    for(let y=0;y<G;y++){let r=0;for(let x=0;x<G;x++){if(ist(y*G+x))r++;I[(y+1)*(G+1)+x+1]=I[y*(G+1)+x+1]+r}}
-    for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=y*G+x;if(q.k[i]!==2)continue;
-      const l=Math.max(0,x-R),o=Math.max(0,y-R),re=Math.min(G,x+R+1),u=Math.min(G,y+R+1);
-      if(I[u*(G+1)+re]-I[o*(G+1)+re]-I[u*(G+1)+l]+I[o*(G+1)+l]>=.6*Math.min(voll,(re-l)*(u-o))){im.data.set([255,0,200,235],i*4);n++}}
+    const c=ctx(),im=c.createImageData(G,G);let n=0;
+    for(let i=0;i<N;i++){if(q.k[i]!==2||q.gruen[i]>>LETZT&1)continue;
+      const o=(q.gruen[i]|(q.boden[i]>>LETZT&1?0:q.boden[i]))&((1<<LETZT)-1);if(!o)continue;
+      const l=31-Math.clz32(o);for(let f=0;f<=l;f++)ab[f]++;
+      if(l>=erster){im.data.set([255,0,200,235],i*4);n++}}
     if(n){neu+=n;c.putImageData(im,0,0);bilder.push({url:c.canvas.toDataURL(),ke:q.ke})}
   }
-  return{reihe:werte.slice(0,-1).map(w=>({jahr:w.jahr,grad:Math.min(100,e.grad*w.rate/letzte.rate),flug:w.p[0]})),neu:neu*px,bilder};
+  if(window.pruefe)pruefe(bl,da,G);
+  return{reihe:da.slice(0,-1).map(w=>({jahr:w.jahr,grad:e.grad*(1-ab[w.fl]/nv),flug:w.flug})),neu:neu*px,bilder};
 }
 const entErg=new Map();
 async function zeigeEntwicklung(k,e,kopf){
