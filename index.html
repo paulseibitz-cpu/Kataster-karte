@@ -66,6 +66,16 @@ button:hover{background:#eaf1ec}
 #erg dl{display:grid;grid-template-columns:1fr auto;gap:3px 14px;margin:8px 0 0;font-variant-numeric:tabular-nums}
 #erg dt{color:#5b6760}
 #erg dd{margin:0;text-align:right}
+#ana{max-height:calc(100dvh - 130px);overflow:auto}
+#erg table{width:100%;border-collapse:collapse;margin:10px 0 0;font-variant-numeric:tabular-nums}
+#erg th{font-weight:400;color:#5b6760;text-align:left;white-space:nowrap;padding:3px 10px 3px 0;width:1%}
+#erg td{padding:3px 0}
+#erg td:last-child{text-align:right;white-space:nowrap;padding-left:10px;width:1%}
+#erg td i{display:block;height:12px;border-radius:0 3px 3px 0;background:#e58b7f}
+#erg td i.amt{background:#d62412}
+#erg i.neu{display:inline-block;width:12px;height:12px;border-radius:2px;background:#ff00c8;margin-right:8px}
+#erg>button{margin-left:-14px}
+#flug{font:inherit;font-size:16px;margin:0 0 6px 28px;padding:6px 8px;border:1px solid #8b968f;border-radius:8px;background:#fff;color:inherit}
 [hidden]{display:none!important}
 .ol-zoom{top:auto;left:auto;right:12px;bottom:100px}
 .ol-zoom button{width:44px;height:44px;font-size:20px}
@@ -91,6 +101,8 @@ button:hover{background:#eaf1ec}
 <label class="s">Straßen und Namen<input type="checkbox" role="switch" id="e-txt" checked></label>
 <h2>Hintergrund</h2>
 <label><input type="radio" name="basis" value="luftbild" checked>Luftbild</label>
+<label><input type="radio" name="basis" value="stmk">Luftbild Steiermark nach Jahr</label>
+<select id="flug" aria-label="Flugjahre des Luftbilds"><option value="akt">Neuestes</option><option value="2022_2024">2022–2024</option><option value="2019_2021">2019–2021</option><option value="2016_2018">2016–2018</option><option value="2013_2015">2013–2015</option><option value="2011_2013">2011–2013</option><option value="2008_2011">2008–2011</option><option value="2003_2007">2003–2007</option></select>
 <label><input type="radio" name="basis" value="karte">Karte</label>
 <label><input type="radio" name="basis" value="grau">Karte grau</label>
 <label><input type="radio" name="basis" value="osm">OpenStreetMap</label>
@@ -116,6 +128,9 @@ if(!window.ol)$('hinweis').textContent='Karte nicht geladen. Internet prüfen.';
 const BM='https://mapsneu.wien.gv.at/basemap/';
 const bm=(name,ext,visible,z)=>new ol.layer.Tile({visible,zIndex:z,source:new ol.source.XYZ({url:BM+name+'/normal/google3857/{z}/{y}/{x}.'+ext,maxZoom:19,attributions:'Luftbild, Karte: <a href="https://basemap.at" target="_blank" rel="noopener">basemap.at</a>'})});
 const basis={luftbild:bm('bmaporthofoto30cm','jpeg',true,0),karte:bm('geolandbasemap','png',false,0),grau:bm('bmapgrau','png',false,0),osm:new ol.layer.Tile({visible:false,zIndex:0,source:new ol.source.OSM()})};
+// Orthofotos des Landes Steiermark nach Flugperiode, 20 cm Auflösung (2003-2007: 25 cm)
+const flugUrl=p=>'https://gis.stmk.gv.at/image/rest/services/OGD_DOP/'+(p==='akt'?'Orthofotos_akt':'Flug_'+p+'_RGB')+'/ImageServer';
+basis.stmk=new ol.layer.Tile({visible:false,zIndex:.1,minZoom:10,extent:ol.proj.transformExtent([13.4,46.55,16.3,47.9],'EPSG:4326','EPSG:3857'),source:new ol.source.TileArcGISRest({url:flugUrl('akt'),params:{FORMAT:'jpgpng',INTERPOLATION:'RSP_BilinearInterpolation'},tileGrid:ol.tilegrid.createXYZ({tileSize:512,maxZoom:20}),attributions:'Luftbild: CC BY 4.0, <a href="https://data.steiermark.gv.at" target="_blank" rel="noopener">Land Steiermark</a>'})});
 const overlay=bm('bmapoverlay','png',true,3);
 
 // Versiegelung 2022: Kacheldienst des Umweltbundesamts (ÖROK-Monitoring), Zoomstufen 8 bis 17
@@ -190,9 +205,12 @@ function zeigeGst(f,ort){
 }
 
 // Ebenen
+const basisJetzt=()=>document.querySelector('[name=basis]:checked').value;
+function flugWahl(){basis.stmk.getSource().setUrl(flugUrl($('flug').value));const r=document.querySelector('[name=basis][value=stmk]');r.checked=true;r.onchange()}
+$('flug').onchange=flugWahl;
 document.querySelectorAll('[name=basis]').forEach(r=>r.onchange=()=>{
-  for(const k in basis)basis[k].setVisible(k===r.value);
-  foto=r.value==='luftbild';const eigen=['karte','grau','osm'].includes(r.value);overlay.setVisible(!eigen&&$('e-txt').checked);$('e-txt').disabled=eigen;kataster.changed();
+  for(const k in basis)basis[k].setVisible(k===r.value||(k==='luftbild'&&r.value==='stmk'));
+  foto=['luftbild','stmk'].includes(r.value);const eigen=['karte','grau','osm'].includes(r.value);overlay.setVisible(!eigen&&$('e-txt').checked);$('e-txt').disabled=eigen;kataster.changed();
 });
 $('e-kat').onchange=e=>{zeigGst=e.target.checked;zu()};
 $('e-gnr').onchange=e=>{zeigNr=e.target.checked;kataster.changed()};
@@ -269,7 +287,7 @@ async function versiegelungsgrad(kg,fort){
       v.clearRect(0,0,256,256);v.drawImage(bild,0,0);const d=v.getImageData(0,0,256,256).data;for(let i=0;i<65536;i++)if(j.maske[i]&&d[i*4+3]>127)n++}
     ges+=j.n*j.a;ver+=n*j.a;fort(++fertig/jobs.length);
   });
-  return{ges,ver,grad:ver/ges*100,pixel:Math.sqrt(jobs[0].a)};
+  return{teile,ges,ver,grad:ver/ges*100,pixel:Math.sqrt(jobs[0].a)};
 }
 const el=(t,text,...k)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;e.append(...k);return e};
 const zahl=(n,d)=>n.toLocaleString('de-AT',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -279,7 +297,7 @@ const ergebnisse=new Map();let lauf=0;
 function anaAuf(){zu();$('ana').hidden=false;$('ana-auf').hidden=true;$('treffer').hidden=true;hinweis();
   if(!wahlKG)melde('Name eingeben oder in die Karte tippen.');
   ladeIndex().catch(()=>melde('Liste der Katastralgemeinden nicht erreichbar. Bitte später erneut versuchen.'))}
-function anaZu(){lauf++;$('ana').hidden=true;$('ana-auf').hidden=false;$('kgl').replaceChildren();wahlKG=null;kataster.changed();hinweis()}
+function anaZu(){lauf++;neuLayer.getLayers().clear();$('ana').hidden=true;$('ana-auf').hidden=false;$('kgl').replaceChildren();wahlKG=null;kataster.changed();hinweis()}
 $('ana-auf').onclick=()=>{anaAuf();$('kgq').value='';if(innerWidth>=700)$('kgq').focus()};
 $('ana-zu').onclick=anaZu;
 $('kgq').oninput=async()=>{
@@ -297,7 +315,7 @@ async function kgAnKarte(c,gst){
   try{const ix=await ladeIndex();for(const k of ix.kg.values())if(ol.extent.containsCoordinate(k.ext,c)&&k.teile.some(g=>g.intersectsCoordinate(c)))return waehle(k.nr)}catch(e){}
 }
 async function waehle(nr){
-  const n=++lauf;$('kgl').replaceChildren();$('kgq').blur();melde('Wird geladen …');
+  const n=++lauf;neuLayer.getLayers().clear();$('kgl').replaceChildren();$('kgq').blur();melde('Wird geladen …');
   try{
     const ix=await ladeIndex();if(n!==lauf)return;
     const k=ix.kg.get(nr);if(!k)return melde('Zu dieser KG-Nummer gibt es keine Grenze.');
@@ -316,7 +334,115 @@ async function waehle(nr){
     $('erg').replaceChildren(kopf,el('p',null,st,'der Fläche versiegelt'),b,
       el('dl',null,el('dt','Versiegelt'),el('dd',ha(e.ver)),el('dt','Gesamtfläche'),el('dd',ha(e.ges)),el('dt','Österreich zum Vergleich'),el('dd','3,5 %')),
       el('p',null,el('small','Stand 2022. Eigene Auszählung mit '+zahl(e.pixel,1)+' m Pixelgröße aus ÖROK-Monitoring (Umweltbundesamt) und KG-Grenze (BEV).')));
+    if(nr[0]==='6'){const b=el('button','Entwicklung seit 2008 schätzen');b.onclick=()=>zeigeEntwicklung(k,e,kopf);$('erg').insertBefore(b,$('erg').lastChild)}
   }catch(e){if(n===lauf){const b=el('button','Erneut versuchen');b.onclick=()=>waehle(nr);$('erg').replaceChildren(el('p','Die Daten konnten nicht vollständig geladen werden.'),b)}}
+}
+
+// Entwicklung (Steiermark): Welche 2022 versiegelten Flächen waren in älteren Infrarot-Luftbildern noch bewachsen?
+// Index (NIR-Rot)/(NIR+Rot); Schwelle je Flug nach Otsu, versiegelte und übrige Pixel gleich gewichtet.
+// Anteil = amtlicher Wert 2022 × Erkennungsrate des Flugs / Erkennungsrate 2022-2024
+const FLUG=[['2008_2011',7],['2011_2013',6],['2013_2015',5],['2016_2018',4],['2019_2021',3],['2022_2024',2]];
+const STMK_Q='Luftbild: CC BY 4.0, <a href="https://data.steiermark.gv.at" target="_blank" rel="noopener">Land Steiermark</a>';
+const neuLayer=new ol.layer.Group({zIndex:3.5});map.addLayer(neuLayer);
+async function ladeBild(url){
+  for(let n=0;;n++){
+    try{const b=await lade(url,'blob');return b&&await createImageBitmap(b)}
+    catch(e){if(n>1)throw e;await new Promise(w=>setTimeout(w,800*(n+1)))}
+  }
+}
+async function flugjahr(p,ext){
+  try{
+    const r=await lade('https://gis.stmk.gv.at/arcgis/rest/services/OGD/OrthophotosSteiermark_Metadaten/MapServer/'+p[1]+'/query?where=1%3D1&geometry='+ext.map(Math.round)+'&geometryType=esriGeometryEnvelope&inSR=3857&outFields=JAHR&returnDistinctValues=true&returnGeometry=false&f=json','json');
+    const j=r.features.map(f=>f.attributes.JAHR).filter(Boolean).sort();if(j.length)return j[0]===j.at(-1)?''+j[0]:j[0]+'–'+String(j.at(-1)).slice(2);
+  }catch(e){}
+  return p[0].replace('_','–').replace('–20','–');
+}
+function schwelle(hv,hu){
+  const sv=hv.reduce((a,b)=>a+b,0)||1,su=hu.reduce((a,b)=>a+b,0)||1,h=hv.map((x,i)=>x/sv+hu[i]/su);
+  let t=0,sum=0;h.forEach((x,i)=>{t+=x;sum+=i*x});
+  let w=0,s=0,best=0,T=0;
+  for(let i=0;i<256;i++){w+=h[i];s+=i*h[i];if(w<=0||t-w<=1e-9)continue;const d=s/w-(sum-s)/(t-w),k=w*(t-w)*d*d;if(k>best){best=k;T=i}}
+  return T;
+}
+async function entwicklung(e,fort,gilt){
+  const teile=e.teile,ext=teile.reduce((a,g)=>ol.extent.extend(a,g.getExtent()),ol.extent.createEmpty());
+  let Z=16;while(Z>14&&anzahl(ext,Z-1)>80)Z--;
+  if(anzahl(ext,Z-1)>200)throw new Error('gross');
+  const G=512,N=G*G,s=2*H/2**(Z-1),res=s/G,b=bereich(ext,Z-1),alle=[],bl=[];
+  for(let x=b[0];x<=b[2];x++)for(let y=b[1];y<=b[3];y++)alle.push([x,y]);
+  const ctx=()=>{const c=document.createElement('canvas');c.width=c.height=G;return c.getContext('2d',{willReadFrequently:true})};
+  const pruef=()=>{if(!gilt())throw new Error('abbruch')};
+  // Klasse je Pixel: 0 außerhalb, 1 nicht versiegelt, 2 versiegelt (2022)
+  await parallel(alle,4,async([x,y])=>{
+    pruef();const x0=-H+x*s,y0=H-y*s,ke=[x0,y0-s,x0+s,y0],m=ctx();let da=false;
+    for(const g of teile){if(!ol.extent.intersects(g.getExtent(),ke))continue;da=true;m.beginPath();
+      for(const r of g.getCoordinates()){r.forEach((c,i)=>m[i?'lineTo':'moveTo']((c[0]-x0)/res,(y0-c[1])/res));m.closePath()}m.fill('evenodd')}
+    if(!da)return;
+    const v=ctx();for(const [i,j] of [[0,0],[1,0],[0,1],[1,1]]){const q=await ladeBild(VER+Z+'/'+(2*y+j)+'/'+(2*x+i));if(q)v.drawImage(q,i*256,j*256)}
+    const md=m.getImageData(0,0,G,G).data,vd=v.getImageData(0,0,G,G).data,k=new Uint8Array(N);let n=0;
+    for(let i=0;i<N;i++)if(md[i*4+3]>127){if(vd[i*4+3]>127){k[i]=2;n++}else k[i]=1}
+    if(n)bl.push({ke,k,n});
+  });
+  const px=bodenflaeche((ext[1]+ext[3])/2,res),nv=bl.reduce((a,q)=>a+q.n,0);
+  if(nv*px<1e4)throw new Error('klein');
+  let fertig=0;const ges=bl.length*FLUG.length,werte=[];let erste,letzte;
+  for(const p of FLUG){
+    const hv=new Array(256).fill(0),hu=new Array(256).fill(0),ix=new Map();let leerV=0;
+    await parallel(bl,4,async q=>{
+      pruef();const c=ctx(),bild=await ladeBild('https://gis.stmk.gv.at/image/rest/services/OGD_DOP/Falschfarben_'+p[0]+'/ImageServer/exportImage?bbox='+q.ke+'&bboxSR=3857&imageSR=3857&size=512,512&format=jpg&compressionQuality=90&interpolation=RSP_BilinearInterpolation&f=image');
+      if(bild)c.drawImage(bild,0,0);
+      const d=c.getImageData(0,0,G,G).data,a=new Uint8Array(N);
+      for(let i=0;i<N;i++){if(!q.k[i])continue;const n=d[i*4],r=d[i*4+1],g=n+r+d[i*4+2];
+        if(g<6||g>759){if(q.k[i]===2)leerV++;continue}
+        const w=Math.max(1,Math.min(254,Math.round(((n-r)/(n+r+1)+1)*127)));a[i]=w;(q.k[i]===2?hv:hu)[w]++}
+      ix.set(q,a);fort(++fertig/ges);
+    });
+    if(leerV>nv*.1)continue;
+    const T=schwelle(hv,hu);let n=0,t=0;hv.forEach((x,i)=>{t+=x;if(i<=T)n+=x});
+    const w={p,T,ix,rate:n/t,jahr:await flugjahr(p,ext)};werte.push(w);
+    if(!erste)erste=w;else{if(letzte)letzte.ix=null;letzte=w}
+  }
+  if(!letzte||letzte.p!==FLUG.at(-1)||!letzte.rate)throw new Error('luecke');
+  // Karte: zusammenhängende Flächen, die im ersten Flug bewachsen und im letzten versiegelt sind
+  const R={16:3,15:2,14:1}[Z],voll=(2*R+1)**2,bilder=[];let neu=0;
+  for(const q of bl){
+    const a=erste.ix.get(q),z=letzte.ix.get(q),I=new Uint32Array((G+1)*(G+1)),c=ctx(),im=c.createImageData(G,G);let n=0;
+    const ist=i=>q.k[i]===2&&a[i]>erste.T&&z[i]>0&&z[i]<=letzte.T;
+    for(let y=0;y<G;y++){let r=0;for(let x=0;x<G;x++){if(ist(y*G+x))r++;I[(y+1)*(G+1)+x+1]=I[y*(G+1)+x+1]+r}}
+    for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=y*G+x;if(q.k[i]!==2)continue;
+      const l=Math.max(0,x-R),o=Math.max(0,y-R),re=Math.min(G,x+R+1),u=Math.min(G,y+R+1);
+      if(I[u*(G+1)+re]-I[o*(G+1)+re]-I[u*(G+1)+l]+I[o*(G+1)+l]>=.6*Math.min(voll,(re-l)*(u-o))){im.data.set([255,0,200,235],i*4);n++}}
+    if(n){neu+=n;c.putImageData(im,0,0);bilder.push({url:c.canvas.toDataURL(),ke:q.ke})}
+  }
+  return{reihe:werte.slice(0,-1).map(w=>({jahr:w.jahr,grad:Math.min(100,e.grad*w.rate/letzte.rate),flug:w.p[0]})),neu:neu*px,bilder};
+}
+const entErg=new Map();
+async function zeigeEntwicklung(k,e,kopf){
+  const n=lauf,gilt=()=>n===lauf;
+  try{
+    let r=entErg.get(k.nr);
+    if(!r){
+      const b=el('progress');b.max=1;b.value=0;b.setAttribute('aria-label','Fortschritt');
+      $('erg').replaceChildren(kopf,el('p','Luftbilder seit 2008 werden ausgewertet. Das dauert etwa eine Minute …'),b);
+      r=await entwicklung(e,w=>{if(gilt())b.value=w},gilt);entErg.set(k.nr,r);
+    }
+    if(!gilt())return;
+    neuLayer.getLayers().clear();r.bilder.forEach(b=>neuLayer.getLayers().push(new ol.layer.Image({source:new ol.source.ImageStatic({url:b.url,imageExtent:b.ke,projection:'EPSG:3857',interpolate:false,attributions:STMK_Q})})));
+    $('e-ver').checked=false;versiegelung.setVisible(false);
+    const reihe=[...r.reihe,{jahr:'2022',grad:e.grad,amt:true}],max=Math.max(...reihe.map(w=>w.grad)),t=el('table');
+    reihe.forEach(w=>{const i=el('i');i.style.width=w.grad/max*100+'%';if(w.amt)i.className='amt';
+      t.append(el('tr',null,el('th',w.jahr),el('td',null,i),el('td',w.amt?zahl(w.grad,1)+' %':'≈ '+zahl(w.grad,w.grad<10?1:0)+' %')))});
+    const alt=r.reihe[0],b=el('button'),neuB=()=>{const an=basisJetzt()==='stmk'&&$('flug').value===alt.flug;b.textContent=an?'Heutiges Luftbild':'Luftbild '+alt.jahr+' ansehen';return an};
+    b.onclick=()=>{const an=neuB();$('flug').value=an?'akt':alt.flug;flugWahl();neuB()};neuB();
+    $('erg').replaceChildren(kopf,t,el('p',null,el('i'),'Seit '+alt.jahr+' neu versiegelt: rund '+ha(r.neu)+' (nur größere Flächen)'),b,
+      el('p',null,el('small','Eigene Schätzung aus Infrarot-Luftbildern des Landes Steiermark, keine amtliche Zahl. Nur 2022 ist der amtliche Datensatz. Unterschiede von wenigen Prozentpunkten sind nicht aussagekräftig. Bäume, Schatten und offene Äcker verfälschen, entsiegelte Flächen fehlen.')));
+    $('erg').querySelector('p>i').className='neu';
+  }catch(x){
+    if(!gilt())return;
+    const text={gross:'Diese Katastralgemeinde ist für die Auswertung zu groß.',klein:'Hier ist zu wenig Fläche versiegelt für eine brauchbare Schätzung.',luecke:'Für diese Katastralgemeinde fehlen Luftbilder.'}[x.message];
+    const b=el('button',text?'Zurück':'Erneut versuchen');b.onclick=()=>text?waehle(k.nr):zeigeEntwicklung(k,e,kopf);
+    $('erg').replaceChildren(kopf,el('p',text||'Die Luftbilder konnten nicht vollständig geladen werden.'),b);
+  }
 }
 
 // Suche: Koordinaten, Grundstücke, Gemeinden und KGs aus BEV-Daten; Adressen über OpenStreetMap (Photon, Reserve Nominatim)
