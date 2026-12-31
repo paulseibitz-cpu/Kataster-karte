@@ -74,6 +74,7 @@ button:hover{background:#eaf1ec}
 #erg td i{display:block;height:12px;border-radius:0 3px 3px 0;background:#e58b7f}
 #erg td i.amt{background:#d62412}
 #erg i.neu{display:inline-block;width:12px;height:12px;border-radius:2px;background:#ff00c8;margin-right:8px}
+#erg i.dazu{background:#ff9600}
 #erg>button{margin-left:-14px}
 #flug{font:inherit;font-size:16px;margin:0 0 6px 28px;padding:6px 8px;border:1px solid #8b968f;border-radius:8px;background:#fff;color:inherit}
 [hidden]{display:none!important}
@@ -341,9 +342,10 @@ async function waehle(nr){
 // Entwicklung (Steiermark): Seit wann sind die 2022 versiegelten Flächen versiegelt? Auswertung der Infrarot-Luftbilder ab 2008.
 // Offen ist eine Fläche in einem Flug, wenn sie bewachsen ist (Index (NIR-Rot)/(NIR+Rot), Schwelle je Flug nach Otsu)
 // oder offener Boden wie ein Acker (wärmerer Farbton als versiegelte Flächen und glatte Oberfläche).
-// War sie in einem späteren Flug noch offen, gilt sie auch davor als unversiegelt: so zählen abgeerntete Äcker nicht als versiegelt.
+// War sie später Teil einer großen bewachsenen Fläche (Feld, Wiese), gilt sie auch davor als unversiegelt: so zählen abgeerntete Äcker nicht als versiegelt.
+// Neu verbaut nach 2022: im amtlichen Datensatz unversiegelt, früher Feld oder Wiese, im jüngsten Flug ohne Bewuchs und mit bautypisch unruhiger Oberfläche.
 const FLUG=[['2008_2011',7],['2011_2013',6],['2013_2015',5],['2016_2018',4],['2019_2021',3],['2022_2024',2]];
-let BODEN=[12,9]; // offener Boden: Mindestabstand im Farbton, höchste Streuung der Helligkeit
+const UNRUHE=.6,BODEN=[12,9]; // offener Boden: Mindestabstand im Farbton, höchste Streuung der Helligkeit
 const STMK_Q='Luftbild: CC BY 4.0, <a href="https://data.steiermark.gv.at" target="_blank" rel="noopener">Land Steiermark</a>';
 const neuLayer=new ol.layer.Group({zIndex:3.5});map.addLayer(neuLayer);
 async function ladeBild(url){
@@ -387,48 +389,57 @@ async function entwicklung(e,fort,gilt){
   });
   const px=bodenflaeche((ext[1]+ext[3])/2,res),nv=bl.reduce((a,q)=>a+q.n,0);
   if(nv*px<1e4)throw new Error('klein');
-  const R={16:3,15:2,14:1}[Z],voll=(2*R+1)**2,I=new Float64Array((G+1)*(G+1)),J=new Float64Array((G+1)*(G+1));
+  const R={16:3,15:2,14:1}[Z],I=new Float64Array((G+1)*(G+1)),J=new Float64Array((G+1)*(G+1));
   const summe=(A,f)=>{for(let y=0;y<G;y++){let r=0;for(let x=0;x<G;x++){r+=f(y*G+x);A[(y+1)*(G+1)+x+1]=A[y*(G+1)+x+1]+r}}};
-  const fenster=(A,x,y)=>{const l=Math.max(0,x-R),o=Math.max(0,y-R),re=Math.min(G,x+R+1),u=Math.min(G,y+R+1);return[A[u*(G+1)+re]-A[o*(G+1)+re]-A[u*(G+1)+l]+A[o*(G+1)+l],(re-l)*(u-o)]};
+  const R2={16:15,15:8,14:4}[Z],fenster=(A,x,y,R1=R)=>{const l=Math.max(0,x-R1),o=Math.max(0,y-R1),re=Math.min(G,x+R1+1),u=Math.min(G,y+R1+1);return[A[u*(G+1)+re]-A[o*(G+1)+re]-A[u*(G+1)+l]+A[o*(G+1)+l],(re-l)*(u-o)]};
   let fertig=0;const ges=bl.length*FLUG.length,da=[],LETZT=FLUG.length-1;
-  for(const q of bl){q.gruen=new Uint8Array(N);q.boden=new Uint8Array(N)}
+  for(const q of bl){q.gruen=new Uint8Array(N);q.boden=new Uint8Array(N);q.gross=new Uint8Array(N);q.bau=new Uint8Array(N)}
   for(let fl=0;fl<FLUG.length;fl++){
     const p=FLUG[fl],hv=new Array(256).fill(0),hu=new Array(256).fill(0),roh=new Map();let leerV=0;
     await parallel(bl,4,async q=>{
       pruef();const c=ctx(),bild=await ladeBild('https://gis.stmk.gv.at/image/rest/services/OGD_DOP/Falschfarben_'+p[0]+'/ImageServer/exportImage?bbox='+q.ke+'&bboxSR=3857&imageSR=3857&size=512,512&format=jpg&compressionQuality=90&interpolation=RSP_BilinearInterpolation&f=image');
       if(bild)c.drawImage(bild,0,0);
-      const d=c.getImageData(0,0,G,G).data,a=new Uint8Array(N),w=new Uint8Array(N),t=new Uint8Array(N);
+      const d=c.getImageData(0,0,G,G).data,a=new Uint8Array(N),w=new Uint8Array(N),t=new Uint8Array(N),t2=fl===LETZT?new Uint8Array(N):null;
       const hell=i=>(d[i*4]+d[i*4+1]+d[i*4+2])/3;summe(I,hell);summe(J,i=>hell(i)**2);
       for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=y*G+x;if(!q.k[i])continue;const n=d[i*4],r=d[i*4+1],b=d[i*4+2],g=n+r+b;
         if(g<6||g>759){if(q.k[i]===2)leerV++;continue}
         a[i]=Math.max(1,Math.min(254,Math.round(((n-r)/(n+r+1)+1)*127)));(q.k[i]===2?hv:hu)[a[i]]++;
         w[i]=Math.max(0,Math.min(255,Math.round(128+(r-b)/(r+b+1)*500)));
-        const [m1,m]=fenster(I,x,y),m2=fenster(J,x,y)[0];t[i]=Math.min(255,Math.sqrt(Math.max(0,m2/m-(m1/m)**2))*4)}
-      roh.set(q,{a,w,t});fort(++fertig/ges);
+        const [m1,m]=fenster(I,x,y),m2=fenster(J,x,y)[0];t[i]=Math.min(255,Math.sqrt(Math.max(0,m2/m-(m1/m)**2))*4);
+        if(t2){const [e1,e]=fenster(I,x,y,R2);t2[i]=Math.min(255,Math.sqrt(Math.max(0,fenster(J,x,y,R2)[0]/e-(e1/e)**2))*2)}}
+      roh.set(q,{a,w,t,t2});fort(++fertig/ges);
     });
     if(leerV>nv*.1)continue;
-    const T=schwelle(hv,hu),hw=new Array(256).fill(0);let nw=0;
-    for(const q of bl){const o=roh.get(q);for(let i=0;i<N;i++)if(q.k[i]===2&&o.a[i]&&o.a[i]<=T){hw[o.w[i]]++;nw++}}
-    let med=0;for(let c=0;med<255&&(c+=hw[med])<nw/2;)med++;
+    const T=schwelle(hv,hu),hw=new Array(256).fill(0),ht=new Array(256).fill(0);let nw=0;
+    for(const q of bl){const o=roh.get(q);for(let i=0;i<N;i++)if(q.k[i]===2&&o.a[i]&&o.a[i]<=T){hw[o.w[i]]++;if(o.t2)ht[o.t2[i]]++;nw++}}
+    const mitte=h=>{let m=0;for(let c=0;m<255&&(c+=h[m])<nw/2;)m++;return m},med=mitte(hw),unruhe=mitte(ht)*UNRUHE;
     for(const q of bl){const o=roh.get(q),istB=i=>o.a[i]&&o.a[i]<=T&&o.w[i]>=med+BODEN[0]&&o.t[i]<=BODEN[1]*4?1:0;
       summe(I,i=>o.a[i]>T?1:0);summe(J,istB);
       for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=y*G+x;if(!q.k[i])continue;const [g,m]=fenster(I,x,y);
-        if(o.a[i]>T&&g>=.6*m)q.gruen[i]|=1<<fl;if(fenster(J,x,y)[0]>=.6*m)q.boden[i]|=1<<fl}}
+        if(o.a[i]>T&&g>=.6*m)q.gruen[i]|=1<<fl;if(fenster(J,x,y)[0]>=.6*m)q.boden[i]|=1<<fl}
+      // große bewachsene Flächen: Kern mit 70 % Bewuchs im weiten Umkreis, danach bis zum Rand erweitert
+      const kern=new Uint8Array(N);for(let y=0;y<G;y++)for(let x=0;x<G;x++){const [g,m]=fenster(I,x,y,R2);if(g>=.7*m)kern[y*G+x]=1}
+      summe(J,i=>kern[i]);for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=y*G+x;if(q.gruen[i]>>fl&1&&fenster(J,x,y,R2)[0]>0)q.gross[i]|=1<<fl}
+      if(o.t2){summe(I,i=>o.a[i]&&o.a[i]<=T?1:0);for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=y*G+x;if(q.k[i]!==1||!o.a[i]||o.a[i]>T||q.boden[i]>>fl&1||o.t2[i]<unruhe)continue;const [g,m]=fenster(I,x,y);if(g>=.6*m)q.bau[i]=1}}}
     da.push({fl,flug:p[0],jahr:await flugjahr(p,ext),T,med});
   }
   if(da.length<2||da.at(-1).fl!==LETZT)throw new Error('luecke');
-  // Je Pixel der letzte Flug, in dem die Fläche noch offen war
-  const ab=new Array(FLUG.length).fill(0),erster=da[0].fl,bilder=[];let neu=0;
+  const ab=new Array(FLUG.length).fill(0),erster=da[0].fl,ALT=(1<<LETZT)-1,bilder=[];let neu=0,dazu=0,fehlt=ALT;for(const w of da)fehlt&=~(1<<w.fl);
   for(const q of bl){
     const c=ctx(),im=c.createImageData(G,G);let n=0;
-    for(let i=0;i<N;i++){if(q.k[i]!==2||q.gruen[i]>>LETZT&1)continue;
-      const o=(q.gruen[i]|(q.boden[i]>>LETZT&1?0:q.boden[i]))&((1<<LETZT)-1);if(!o)continue;
-      const l=31-Math.clz32(o);for(let f=0;f<=l;f++)ab[f]++;
-      if(l>=erster){im.data.set([255,0,200,235],i*4);n++}}
-    if(n){neu+=n;c.putImageData(im,0,0);bilder.push({url:c.canvas.toDataURL(),ke:q.ke})}
+    for(let i=0;i<N;i++){
+      const g=q.gross[i]&ALT;
+      if(q.k[i]===1){if(q.bau[i]&&g){dazu++;n++;im.data.set([255,150,0,235],i*4)}continue}
+      if(q.k[i]!==2||q.gruen[i]>>LETZT&1)continue;
+      let o=q.gruen[i]&ALT|fehlt;if(!(q.boden[i]>>LETZT&1))o|=q.boden[i]&ALT;if(g)o|=(2<<31-Math.clz32(g))-1;
+      let l=-1;while(o>>l+1&1)l++;
+      if(l<erster)continue;
+      for(let f=0;f<=l;f++)ab[f]++;neu++;n++;im.data.set([255,0,200,235],i*4);
+    }
+    if(n){c.putImageData(im,0,0);bilder.push({url:c.canvas.toDataURL(),ke:q.ke})}
   }
   if(window.pruefe)pruefe(bl,da,G);
-  return{reihe:da.slice(0,-1).map(w=>({jahr:w.jahr,grad:e.grad*(1-ab[w.fl]/nv),flug:w.flug})),neu:neu*px,bilder};
+  return{reihe:da.slice(0,-1).map(w=>({jahr:w.jahr,grad:e.grad*(1-ab[w.fl]/nv),flug:w.flug})),neu:neu*px,dazu:dazu*px,zuletzt:{jahr:da.at(-1).jahr,grad:e.grad*(1+dazu/nv)},bilder};
 }
 const entErg=new Map();
 async function zeigeEntwicklung(k,e,kopf){
@@ -443,14 +454,14 @@ async function zeigeEntwicklung(k,e,kopf){
     if(!gilt())return;
     neuLayer.getLayers().clear();r.bilder.forEach(b=>neuLayer.getLayers().push(new ol.layer.Image({source:new ol.source.ImageStatic({url:b.url,imageExtent:b.ke,projection:'EPSG:3857',interpolate:false,attributions:STMK_Q})})));
     $('e-ver').checked=false;versiegelung.setVisible(false);
-    const reihe=[...r.reihe,{jahr:'2022',grad:e.grad,amt:true}],max=Math.max(...reihe.map(w=>w.grad)),t=el('table');
+    const hz=q=>'rund '+(q<1e4?zahl(q/1e4,1):zahl(q/1e4,0))+' ha',reihe=[...r.reihe,{jahr:'2022',grad:e.grad,amt:true},...(r.dazu>=500?[r.zuletzt]:[])],max=Math.max(...reihe.map(w=>w.grad)),t=el('table');
     reihe.forEach(w=>{const i=el('i');i.style.width=w.grad/max*100+'%';if(w.amt)i.className='amt';
       t.append(el('tr',null,el('th',w.jahr),el('td',null,i),el('td',w.amt?zahl(w.grad,1)+' %':'≈ '+zahl(w.grad,w.grad<10?1:0)+' %')))});
     const alt=r.reihe[0],b=el('button'),neuB=()=>{const an=basisJetzt()==='stmk'&&$('flug').value===alt.flug;b.textContent=an?'Heutiges Luftbild':'Luftbild '+alt.jahr+' ansehen';return an};
     b.onclick=()=>{const an=neuB();$('flug').value=an?'akt':alt.flug;flugWahl();neuB()};neuB();
-    $('erg').replaceChildren(kopf,t,el('p',null,el('i'),'Seit '+alt.jahr+' neu versiegelt: rund '+(r.neu<1e4?zahl(r.neu/1e4,1):zahl(r.neu/1e4,0))+' ha (nur größere Flächen)'),b,
-      el('p',null,el('small','Eigene Schätzung aus Infrarot-Luftbildern des Landes Steiermark, keine amtliche Zahl. Nur 2022 ist der amtliche Datensatz. Unterschiede von wenigen Prozentpunkten sind nicht aussagekräftig. Bäume, Schatten und offene Äcker verfälschen, entsiegelte Flächen fehlen.')));
-    $('erg').querySelector('p>i').className='neu';
+    $('erg').replaceChildren(kopf,t,el('p',null,el('i'),'Von '+alt.jahr+' bis 2022 neu versiegelt: '+hz(r.neu)),...(r.dazu>=500?[el('p',null,el('i'),'Danach neu verbaut oder Baustelle, Bild '+r.zuletzt.jahr+': '+hz(r.dazu))]:[]),b,
+      el('p',null,el('small','Eigene Schätzung aus Infrarot-Luftbildern des Landes Steiermark, keine amtliche Zahl. Nur 2022 ist der amtliche Datensatz. Unterschiede von wenigen Prozentpunkten sind nicht aussagekräftig. Äcker zählen als unversiegelt, auch abgeerntet. Kleine Flächen, Bäume und Schatten verfälschen, entsiegelte Flächen fehlen.')));
+    $('erg').querySelectorAll('p>i').forEach((i,n)=>i.className=n?'neu dazu':'neu');
   }catch(x){
     if(!gilt())return;
     const text={gross:'Diese Katastralgemeinde ist für die Auswertung zu groß.',klein:'Hier ist zu wenig Fläche versiegelt für eine brauchbare Schätzung.',luecke:'Für diese Katastralgemeinde fehlen Luftbilder.'}[x.message];
