@@ -101,7 +101,7 @@ button:hover{background:#eaf1ec}
 <label class="s">Straßen und Namen<input type="checkbox" role="switch" id="e-txt" checked></label>
 <h2>Hintergrund</h2>
 <label><input type="radio" name="basis" value="luftbild" checked>Luftbild</label>
-<label><input type="radio" name="basis" value="stmk">Luftbild Steiermark nach Jahr</label>
+<label><input type="radio" name="basis" value="stmk">Luftbild Steiermark</label>
 <select id="flug" aria-label="Flugjahre des Luftbilds"><option value="akt">Neuestes</option><option value="2022_2024">2022–2024</option><option value="2019_2021">2019–2021</option><option value="2016_2018">2016–2018</option><option value="2013_2015">2013–2015</option><option value="2011_2013">2011–2013</option><option value="2008_2011">2008–2011</option><option value="2003_2007">2003–2007</option></select>
 <label><input type="radio" name="basis" value="karte">Karte</label>
 <label><input type="radio" name="basis" value="grau">Karte grau</label>
@@ -434,7 +434,7 @@ async function zeigeEntwicklung(k,e,kopf){
       t.append(el('tr',null,el('th',w.jahr),el('td',null,i),el('td',w.amt?zahl(w.grad,1)+' %':'≈ '+zahl(w.grad,w.grad<10?1:0)+' %')))});
     const alt=r.reihe[0],b=el('button'),neuB=()=>{const an=basisJetzt()==='stmk'&&$('flug').value===alt.flug;b.textContent=an?'Heutiges Luftbild':'Luftbild '+alt.jahr+' ansehen';return an};
     b.onclick=()=>{const an=neuB();$('flug').value=an?'akt':alt.flug;flugWahl();neuB()};neuB();
-    $('erg').replaceChildren(kopf,t,el('p',null,el('i'),'Seit '+alt.jahr+' neu versiegelt: rund '+ha(r.neu)+' (nur größere Flächen)'),b,
+    $('erg').replaceChildren(kopf,t,el('p',null,el('i'),'Seit '+alt.jahr+' neu versiegelt: rund '+(r.neu<1e4?zahl(r.neu/1e4,1):zahl(r.neu/1e4,0))+' ha (nur größere Flächen)'),b,
       el('p',null,el('small','Eigene Schätzung aus Infrarot-Luftbildern des Landes Steiermark, keine amtliche Zahl. Nur 2022 ist der amtliche Datensatz. Unterschiede von wenigen Prozentpunkten sind nicht aussagekräftig. Bäume, Schatten und offene Äcker verfälschen, entsiegelte Flächen fehlen.')));
     $('erg').querySelector('p>i').className='neu';
   }catch(x){
