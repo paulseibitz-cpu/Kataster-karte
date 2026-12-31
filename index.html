@@ -410,9 +410,9 @@ async function entwicklung(e,fort,gilt){
       roh.set(q,{a,w,t,t2});fort(++fertig/ges);
     });
     if(leerV>nv*.1)continue;
-    const T=schwelle(hv,hu),hw=new Array(256).fill(0),ht=new Array(256).fill(0);let nw=0;
-    for(const q of bl){const o=roh.get(q);for(let i=0;i<N;i++)if(q.k[i]===2&&o.a[i]&&o.a[i]<=T){hw[o.w[i]]++;if(o.t2)ht[o.t2[i]]++;nw++}}
-    const mitte=h=>{let m=0;for(let c=0;m<255&&(c+=h[m])<nw/2;)m++;return m},med=mitte(hw),unruhe=mitte(ht)*UNRUHE;
+    const T=schwelle(hv,hu),hw=new Array(256).fill(0),ht=new Array(256).fill(0),ha0=new Array(256).fill(0);let nw=0;
+    for(const q of bl){const o=roh.get(q);for(let i=0;i<N;i++)if(q.k[i]===2&&o.a[i]&&o.a[i]<=T){hw[o.w[i]]++;ha0[o.a[i]]++;if(o.t2)ht[o.t2[i]]++;nw++}}
+    const mitte=h=>{let m=0;for(let c=0;m<255&&(c+=h[m])<nw/2;)m++;return m},med=mitte(hw),unruhe=mitte(ht)*UNRUHE,klar=(T+mitte(ha0))/2;
     for(const q of bl){const o=roh.get(q),istB=i=>o.a[i]&&o.a[i]<=T&&o.w[i]>=med+BODEN[0]&&o.t[i]<=BODEN[1]*4?1:0;
       summe(I,i=>o.a[i]>T?1:0);summe(J,istB);
       for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=y*G+x;if(!q.k[i])continue;const [g,m]=fenster(I,x,y);
@@ -421,7 +421,8 @@ async function entwicklung(e,fort,gilt){
       // große bewachsene Flächen: Kern mit 70 % Bewuchs im weiten Umkreis, danach bis zum Rand erweitert
       const kern=new Uint8Array(N);for(let y=0;y<G;y++)for(let x=0;x<G;x++){const [g,m]=fenster(I,x,y,R2);if(g>=.7*m)kern[y*G+x]=1}
       summe(J,i=>kern[i]);for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=y*G+x;if(q.gruen[i]>>fl&1&&fenster(J,x,y,R2)[0]>0)q.gross[i]|=1<<fl}
-      if(o.t2){summe(I,i=>o.a[i]&&o.a[i]<=T?1:0);for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=y*G+x;if(q.k[i]!==1||!o.a[i]||o.a[i]>T||q.boden[i]>>fl&1||o.t2[i]<unruhe)continue;const [g,m]=fenster(I,x,y);if(g>=.6*m)q.bau[i]=1}}}
+      if(o.t2){// deutlich ohne Bewuchs (trockene Wiesen liegen nahe der Schwelle), nicht am Rand kahler Felder
+        summe(I,i=>o.a[i]&&o.a[i]<=klar?1:0);summe(J,istB);for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=y*G+x;if(q.k[i]!==1||!o.a[i]||o.a[i]>T||q.boden[i]>>fl&1||o.t2[i]<unruhe)continue;const [g,m]=fenster(I,x,y);const [f,e]=fenster(J,x,y,R2);if(g>=.6*m&&f<.25*e)q.bau[i]=1}}}
     da.push({fl,flug:p[0],jahr:await flugjahr(p,ext),T,med});
   }
   if(da.length<2||da.at(-1).fl!==LETZT)throw new Error('luecke');
@@ -439,7 +440,6 @@ async function entwicklung(e,fort,gilt){
     }
     if(n){c.putImageData(im,0,0);bilder.push({url:c.canvas.toDataURL(),ke:q.ke})}
   }
-  if(window.pruefe)pruefe(bl,da,G);
   return{reihe:da.slice(0,-1).map(w=>({jahr:w.jahr,grad:e.grad*(1-ab[w.fl]/nv),flug:w.flug})),neu:neu*px,dazu:dazu*px,zuletzt:{jahr:da.at(-1).jahr,grad:e.grad*(1+dazu/nv)},bilder};
 }
 const entErg=new Map();

@@ -21,8 +21,10 @@ Die KG-Grenze aus dem Kataster dient als Maske, darin werden die versiegelten Pi
 
 ## Entwicklung der Versiegelung (nur Steiermark, Schätzung)
 
-Ausgangspunkt sind die amtlich versiegelten Flächen 2022. In den Infrarot-Luftbildern des Landes ab 2008 wird geprüft, ob dort früher Vegetation war (Index aus Infrarot und Rot, Schwelle je Flug automatisch). Der Anteil ist auf den Flug 2022–2024 normiert.
+Ausgangspunkt sind die amtlich versiegelten Flächen 2022. In den Infrarot-Luftbildern des Landes ab 2008 wird geprüft, bis wann sie noch offen waren. Offen heißt: bewachsen, offener Boden oder kahl und glatt wie ein Feld, das später wieder bewachsen war. Abgeerntete Äcker zählen dadurch als unversiegelt.
 
-Grenzen: Schwankungen von einigen Prozentpunkten je Flug, Störungen durch Bäume, Schatten und offene Äcker, entsiegelte Flächen werden nicht erfasst. Es sind keine amtlichen Zahlen.
+Zusätzlich werden Felder und Wiesen markiert, die im amtlichen Datensatz 2022 unversiegelt sind, im jüngsten Flug (2022-2024) aber verbaut oder Baustelle. Beispiel: Grundstück 335/28, KG 63109 Baierdorf.
+
+Grenzen: Kleine Flächen fehlen, Bäume, Schatten und trockene Wiesen können stören, entsiegelte Flächen werden nicht erfasst. Es sind keine amtlichen Zahlen.
 
 Die Karte ist nicht rechtsverbindlich.
