@@ -342,10 +342,10 @@ async function waehle(nr){
 // Entwicklung (Steiermark): Seit wann sind die 2022 versiegelten Flächen versiegelt? Auswertung der Infrarot-Luftbilder ab 2008.
 // Offen ist eine Fläche in einem Flug, wenn sie bewachsen ist (Index (NIR-Rot)/(NIR+Rot), Schwelle je Flug nach Otsu)
 // oder offener Boden wie ein Acker (wärmerer Farbton als versiegelte Flächen und glatte Oberfläche).
-// War sie später Teil einer großen bewachsenen Fläche (Feld, Wiese), gilt sie auch davor als unversiegelt: so zählen abgeerntete Äcker nicht als versiegelt.
-// Neu verbaut nach 2022: im amtlichen Datensatz unversiegelt, früher Feld oder Wiese, im jüngsten Flug ohne Bewuchs und mit bautypisch unruhiger Oberfläche.
+// War sie kahl, aber glatt wie ein Feld und später Teil einer großen bewachsenen Fläche, gilt sie ebenso als unversiegelt: so zählen abgeerntete Äcker nicht als versiegelt.
+// Neu verbaut nach 2022: im amtlichen Datensatz unversiegelt, bis mindestens 2013-2015 durchgehend Feld oder Wiese, im jüngsten Flug ohne Bewuchs und mit bautypisch unruhiger Oberfläche.
 const FLUG=[['2008_2011',7],['2011_2013',6],['2013_2015',5],['2016_2018',4],['2019_2021',3],['2022_2024',2]];
-const UNRUHE=.6,BODEN=[12,9]; // offener Boden: Mindestabstand im Farbton, höchste Streuung der Helligkeit
+const GLATT=11,UNRUHE=.6,BODEN=[12,9]; // offener Boden: Mindestabstand im Farbton, höchste Streuung der Helligkeit
 const STMK_Q='Luftbild: CC BY 4.0, <a href="https://data.steiermark.gv.at" target="_blank" rel="noopener">Land Steiermark</a>';
 const neuLayer=new ol.layer.Group({zIndex:3.5});map.addLayer(neuLayer);
 async function ladeBild(url){
@@ -393,7 +393,7 @@ async function entwicklung(e,fort,gilt){
   const summe=(A,f)=>{for(let y=0;y<G;y++){let r=0;for(let x=0;x<G;x++){r+=f(y*G+x);A[(y+1)*(G+1)+x+1]=A[y*(G+1)+x+1]+r}}};
   const R2={16:15,15:8,14:4}[Z],fenster=(A,x,y,R1=R)=>{const l=Math.max(0,x-R1),o=Math.max(0,y-R1),re=Math.min(G,x+R1+1),u=Math.min(G,y+R1+1);return[A[u*(G+1)+re]-A[o*(G+1)+re]-A[u*(G+1)+l]+A[o*(G+1)+l],(re-l)*(u-o)]};
   let fertig=0;const ges=bl.length*FLUG.length,da=[],LETZT=FLUG.length-1;
-  for(const q of bl){q.gruen=new Uint8Array(N);q.boden=new Uint8Array(N);q.gross=new Uint8Array(N);q.bau=new Uint8Array(N)}
+  for(const q of bl){q.gruen=new Uint8Array(N);q.boden=new Uint8Array(N);q.gross=new Uint8Array(N);q.bau=new Uint8Array(N);q.glatt=new Uint8Array(N)}
   for(let fl=0;fl<FLUG.length;fl++){
     const p=FLUG[fl],hv=new Array(256).fill(0),hu=new Array(256).fill(0),roh=new Map();let leerV=0;
     await parallel(bl,4,async q=>{
@@ -417,6 +417,7 @@ async function entwicklung(e,fort,gilt){
       summe(I,i=>o.a[i]>T?1:0);summe(J,istB);
       for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=y*G+x;if(!q.k[i])continue;const [g,m]=fenster(I,x,y);
         if(o.a[i]>T&&g>=.6*m)q.gruen[i]|=1<<fl;if(fenster(J,x,y)[0]>=.6*m)q.boden[i]|=1<<fl}
+      summe(J,i=>o.a[i]&&o.t[i]<=GLATT*4?1:0);for(let y=0;y<G;y++)for(let x=0;x<G;x++){const [g,m]=fenster(J,x,y);if(g>=.6*m)q.glatt[y*G+x]|=1<<fl}
       // große bewachsene Flächen: Kern mit 70 % Bewuchs im weiten Umkreis, danach bis zum Rand erweitert
       const kern=new Uint8Array(N);for(let y=0;y<G;y++)for(let x=0;x<G;x++){const [g,m]=fenster(I,x,y,R2);if(g>=.7*m)kern[y*G+x]=1}
       summe(J,i=>kern[i]);for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=y*G+x;if(q.gruen[i]>>fl&1&&fenster(J,x,y,R2)[0]>0)q.gross[i]|=1<<fl}
@@ -428,11 +429,11 @@ async function entwicklung(e,fort,gilt){
   for(const q of bl){
     const c=ctx(),im=c.createImageData(G,G);let n=0;
     for(let i=0;i<N;i++){
-      const g=q.gross[i]&ALT;
-      if(q.k[i]===1){if(q.bau[i]&&g){dazu++;n++;im.data.set([255,150,0,235],i*4)}continue}
-      if(q.k[i]!==2||q.gruen[i]>>LETZT&1)continue;
-      let o=q.gruen[i]&ALT|fehlt;if(!(q.boden[i]>>LETZT&1))o|=q.boden[i]&ALT;if(g)o|=(2<<31-Math.clz32(g))-1;
+      const g=q.gross[i]&ALT,k=q.k[i];
+      if(k===2?q.gruen[i]>>LETZT&1:!(k===1&&q.bau[i]&&g))continue;
+      let o=q.gruen[i]&ALT|fehlt;if(!(q.boden[i]>>LETZT&1))o|=q.boden[i]&ALT;if(g)o|=(2<<31-Math.clz32(g))-1&q.glatt[i];
       let l=-1;while(o>>l+1&1)l++;
+      if(k===1){if(l>=2){dazu++;n++;im.data.set([255,150,0,235],i*4)}continue}
       if(l<erster)continue;
       for(let f=0;f<=l;f++)ab[f]++;neu++;n++;im.data.set([255,0,200,235],i*4);
     }
